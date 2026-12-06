@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simple Platformer</title>
+<style>
+  :root { --bg:#f4f4f0; --fg:#222; --sky:#7b3fb5; box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#1c1c1e; --fg:#eee; --sky:#7b3fb5; } }
+  html, body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,sans-serif; text-align:center; }
+  canvas { background:var(--sky); max-width:100%; border-radius:8px; margin-top:12px; touch-action:none; }
+  p { margin:8px; font-size:14px; }
+</style>
+</head>
+<body>
+<canvas id="game" width="640" height="360"></canvas>
+<p>Arrow keys or A/D to move, Space or W to jump. Collect all the coins!</p>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// --- Input: remember which keys are held down ---
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup',   e => { keys[e.code] = false; });
+
+// --- World: platforms are simple rectangles ---
+const platforms = [
+  {x:0,   y:330, w:640, h:30},   // ground
+  {x:120, y:260, w:110, h:14},
+  {x:290, y:200, w:110, h:14},
+  {x:450, y:140, w:130, h:14},
+  {x:30,  y:150, w:90,  h:14},
+];
+let coins = [
+  {x:160, y:230}, {x:330, y:170}, {x:500, y:110}, {x:70, y:120}, {x:560, y:300},
+].map(c => ({...c, taken:false}));
+
+// --- Player ---
+const player = { x:40, y:280, w:24, h:32, vx:0, vy:0, onGround:false };
+const GRAVITY = 0.6, SPEED = 3.2, JUMP = -11.5;
+
+// Returns true if two rectangles overlap
+function overlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function update() {
+  // 1. Horizontal movement from input
+  player.vx = 0;
+  if (keys.ArrowLeft  || keys.KeyA) player.vx = -SPEED;
+  if (keys.ArrowRight || keys.KeyD) player.vx =  SPEED;
+
+  // 2. Jump only when standing on something
+  if ((keys.Space || keys.ArrowUp || keys.KeyW) && player.onGround) {
+    player.vy = JUMP;
+    player.onGround = false;
+  }
+
+  // 3. Gravity pulls down every frame
+  player.vy += GRAVITY;
+
+  // 4. Move on X, then fix collisions on X
+  player.x += player.vx;
+  for (const p of platforms) {
+    if (overlap(player, p)) {
+      if (player.vx > 0) player.x = p.x - player.w;
+      else if (player.vx < 0) player.x = p.x + p.w;
+    }
+  }
+
+  // 5. Move on Y, then fix collisions on Y
+  player.y += player.vy;
+  player.onGround = false;
+  for (const p of platforms) {
+    if (overlap(player, p)) {
+      if (player.vy > 0) { player.y = p.y - player.h; player.onGround = true; }
+      else if (player.vy < 0) { player.y = p.y + p.h; }
+      player.vy = 0;
+    }
+  }
+
+  // 6. Keep the player inside the screen; falling off the bottom respawns
+  player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+  if (player.y > canvas.height) { player.x = 40; player.y = 280; player.vy = 0; }
+
+  // 7. Collect coins
+  for (const c of coins) {
+    if (!c.taken && overlap(player, {x:c.x-8, y:c.y-8, w:16, h:16})) c.taken = true;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#5a8f4e';
+  for (const p of platforms) ctx.fillRect(p.x, p.y, p.w, p.h);
+
+  ctx.fillStyle = '#f5c518';
+  for (const c of coins) if (!c.taken) { ctx.beginPath(); ctx.arc(c.x, c.y, 8, 0, Math.PI*2); ctx.fill(); }
+
+  ctx.fillStyle = '#d9483b';
+  ctx.fillRect(player.x, player.y, player.w, player.h);
+
+  const left = coins.filter(c => !c.taken).length;
+  ctx.fillStyle = getComputedStyle(document.body).color;
+  ctx.font = '16px system-ui';
+  ctx.fillText(left ? 'Coins left: ' + left : 'You win! Refresh to play again.', 12, 24);
+}
+
+// --- Game loop: update, draw, repeat ~60 times a second ---
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>
