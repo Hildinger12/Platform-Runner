@@ -15,3 +15,6 @@
 
 ## Level scenery
 - Backdrops, platform tiles and decorations (`assets/scenery/`): original pixel art drawn with code by `tools/make_scenery.py`.
+
+## Treasure chest
+- Chest (`assets/pickups/32px/chest-32px_strip10.png`) is from the SpritePilot Pickups Pack (CC0), see above.

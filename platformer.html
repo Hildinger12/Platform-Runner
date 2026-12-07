@@ -427,6 +427,9 @@ const SLIME_LOOKS = ['purple', 'green', 'red'];   // enemies get a random one of
 const PICKUPS_PER_RUN = { gem: 2, star: 1, potion: 2 };
 const GEM_POINTS = 5;
 const STAR_SECONDS = 8;
+const SLIME_POINTS = 2;        // points for squashing a slime
+const KEY_DROP_CHANCE = 0.3;   // chance that a squashed slime drops a (blue) chest key - at most one per level
+const CHEST_POINTS = 10;       // points for opening the chest
 // available() says whether an upgrade makes sense right now; apply() does it.
 const UPGRADES = [
   { name: 'More hearts',   desc: '+1 max heart (and fill it)',
@@ -622,6 +625,9 @@ class MenuScene extends Phaser.Scene {
       this.load.spritesheet(th + '-decor', 'assets/scenery/' + th + '-decor.png', { frameWidth: 24, frameHeight: 24 });
     }
 
+    // Treasure chest: frames 0-2 closed, 3-9 opening (SpritePilot pack)
+    this.load.spritesheet('chest', 'assets/pickups/32px/chest-32px_strip10.png', { frameWidth: 32, frameHeight: 32 });
+
     // Door (4 frames: locked, then opening; original art from tools/make_door.py) and key (8 frames)
     this.load.spritesheet('door', 'assets/door/door.png', { frameWidth: 32, frameHeight: 48 });
     this.load.spritesheet('key', 'assets/pickups/32px/key-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
@@ -702,6 +708,12 @@ class MenuScene extends Phaser.Scene {
     for (const th of THEMES) for (const part of ['bg', 'float', 'ground', 'decor']) {
       if (this.textures.exists(th + '-' + part)) this.textures.get(th + '-' + part).setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
+    if (this.textures.exists('chest')) {
+      this.textures.get('chest').setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists('chest-open')) {
+        this.anims.create({ key: 'chest-open', frames: this.anims.generateFrameNumbers('chest', { start: 3, end: 9 }), frameRate: 12, repeat: 0 });
+      }
+    }
     for (const k of ['door', 'key']) if (this.textures.exists(k)) this.textures.get(k).setFilter(Phaser.Textures.FilterMode.NEAREST);
     if (this.textures.exists('key') && !this.anims.exists('key-anim')) {
       this.anims.create({ key: 'key-anim', frames: this.anims.generateFrameNumbers('key', { start: 0, end: 7 }), frameRate: 10, repeat: -1 });
@@ -766,6 +778,9 @@ class GameScene extends Phaser.Scene {
     this.doors = this.physics.add.staticGroup();       // the chapter door (0 or 1 of them)
     this.keyItems = this.physics.add.staticGroup();    // the key (0 or 1 of them)
     this.hasDoor = false; this.hasKey = false; this.keySpawned = false; this.exiting = false;
+    this.dropKeys = this.physics.add.staticGroup();    // blue key dropped by a slime
+    this.chests = this.physics.add.staticGroup();      // treasure chest worth CHEST_POINTS
+    this.slimeKeyDropped = false;
     this.continueFn = null;
 
     // The player is the Pink Man sprite (or a red rectangle if the pictures didn't load)
@@ -792,6 +807,8 @@ class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.pickups, this.collectPickup, null, this);
     this.physics.add.overlap(this.player, this.keyItems, this.collectKey, null, this);
     this.physics.add.overlap(this.player, this.doors, this.enterDoor, null, this);
+    this.physics.add.overlap(this.player, this.dropKeys, this.collectDropKey, null, this);
+    this.physics.add.overlap(this.player, this.chests, this.openChest, null, this);
 
     // Keyboard
     this.cursors = this.input.keyboard.createCursorKeys();
@@ -953,6 +970,9 @@ class GameScene extends Phaser.Scene {
     this.enemies.clear(true, true);
     this.doors.clear(true, true);
     this.keyItems.clear(true, true);
+    this.dropKeys.clear(true, true);
+    this.chests.clear(true, true);
+    this.slimeKeyDropped = false;
     if (this.scenery) this.scenery.forEach(o => o.destroy());   // the old backdrop, tiles and decorations
     this.scenery = [];
     this.hasDoor = false; this.hasKey = false; this.keySpawned = false; this.exiting = false;
@@ -1325,10 +1345,66 @@ class GameScene extends Phaser.Scene {
   }
 
   // Defeat an enemy: it squashes flat and then disappears (it can't hurt anyone while it does)
+  // Add points (and keep the best score up to date)
+  addPoints(n) {
+    this.score += n;
+    if (this.score > bestScore) { bestScore = this.score; saveBest(); }
+    this.updateHud();
+  }
+
+  // A little message that floats up and fades away
+  floatText(x, y, label) {
+    const t = this.add.text(x, y - 10, label, { fontFamily: 'system-ui, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5).setDepth(15);
+    this.tweens.add({ targets: t, y: t.y - 28, alpha: 0, duration: 800, onComplete: () => t.destroy() });
+  }
+
+  // The slime's key: pick it up and a treasure chest appears somewhere on the level
+  collectDropKey(player, key) {
+    key.destroy();
+    sfx(this, 'pick');
+    const level = levels[this.order[this.levelIndex]];
+    let best = null, bestDist = -1;
+    for (let tries = 0; tries < 60; tries++) {
+      const plat = Phaser.Utils.Array.GetRandom(level.platforms);
+      if (plat.w < 50) continue;
+      const x = Phaser.Math.Between(plat.x + 20, plat.x + plat.w - 20), y = plat.y - 16;
+      const d = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
+      if (d > bestDist) { bestDist = d; best = { x, y }; }
+      if (d > 160) break;   // far enough from the player
+    }
+    if (!best) best = { x: 320, y: 300 };
+    let chest;
+    if (this.textures.exists('chest')) chest = this.add.sprite(best.x, best.y, 'chest', 0);
+    else chest = this.add.rectangle(best.x, best.y, 24, 20, 0x8b5a2b);
+    chest.setDepth(2);
+    this.chests.add(chest);
+    chest.body.setSize(26, 22);
+    this.floatText(this.player.x, this.player.y, 'A chest appeared!');
+  }
+
+  openChest(player, chest) {
+    if (chest.opened) return;
+    chest.opened = true;
+    if (chest.anims) chest.play('chest-open');
+    sfx(this, 'gem');
+    this.addPoints(CHEST_POINTS);
+    this.floatText(chest.x, chest.y - 10, '+' + CHEST_POINTS);
+    this.time.delayedCall(1500, () => chest.destroy());
+  }
+
   killEnemy(enemy) {
     if (enemy.dying) return;
     enemy.dying = true;
     enemy.body.enable = false;               // no more collisions
+    this.addPoints(SLIME_POINTS);
+    this.floatText(enemy.x, enemy.y, '+' + SLIME_POINTS);
+    // Sometimes the slime drops a key (at most one per level)
+    if (!this.slimeKeyDropped && this.textures.exists('key') && Math.random() < KEY_DROP_CHANCE) {
+      this.slimeKeyDropped = true;
+      const key = this.add.sprite(enemy.x, enemy.y - 6, 'key').play('key-anim').setTint(0x7fe9ff).setDepth(2);
+      this.dropKeys.add(key);
+      key.body.setSize(20, 20);
+    }
     if (enemy.look) {
       enemy.play('slime-' + enemy.look + '-squash');
       enemy.once('animationcomplete', () => enemy.destroy());
