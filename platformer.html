@@ -255,6 +255,9 @@ class MenuScene extends Phaser.Scene {
   preload() {
     this.load.spritesheet('coin', 'assets/pickups/32px/coin-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
 
+    // Heart pickup: 5 frames, used for the hearts in the top-right corner
+    this.load.spritesheet('heart', 'assets/pickups/32px/heart-32px_strip5.png', { frameWidth: 32, frameHeight: 32 });
+
     // Pink Man: one strip of 32 x 32 frames per action
     const pink = 'assets/pixel-adventure/pink-man/';
     for (const name of ['idle', 'run', 'jump', 'fall', 'double-jump']) {
@@ -276,6 +279,14 @@ class MenuScene extends Phaser.Scene {
       make('pink-jump',   'pink-jump',        1,  -1);   // 1 frame
       make('pink-fall',   'pink-fall',        1,  -1);   // 1 frame
       make('pink-double', 'pink-double-jump', 18, 0);    // 6 frames, plays once (0 = no repeat)
+    }
+
+    // Beating-heart animation (5 frames, 8 per second)
+    if (this.textures.exists('heart')) {
+      this.textures.get('heart').setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists('heart-beat')) {
+        this.anims.create({ key: 'heart-beat', frames: this.anims.generateFrameNumbers('heart', { start: 0, end: 4 }), frameRate: 8, repeat: -1 });
+      }
     }
 
     // Keep the pixel art crisp, and build the spinning-coin animation (8 frames, 10 per second)
@@ -374,6 +385,9 @@ class GameScene extends Phaser.Scene {
     this.levelText = this.add.text(12, 30, '', style);
     this.messageText = this.add.text(12, 52, '', style);
     // Hearts sit in the top-right corner (origin 1,0 means "anchor at the text's top-right")
+    this.hasHeartSprites = this.textures.exists('heart');
+    this.heartSprites = [];
+    this.heartKey = '';
     this.heartsText = this.add.text(this.scale.width - 12, 8, '', { ...style, fontSize: '22px', color: '#e0245e' }).setOrigin(1, 0);
 
     this.soundText = this.add.text(this.scale.width - 12, this.scale.height - 8, '', { ...style, fontSize: '12px' }).setOrigin(1, 1);
@@ -563,8 +577,30 @@ class GameScene extends Phaser.Scene {
   updateHud() {
     this.scoreText.setText('Score: ' + this.score + '    Best: ' + bestScore);
     this.levelText.setText('Level ' + (this.levelIndex + 1) + ' / ' + levels.length);
-    // Full hearts for the ones we have, empty hearts for the ones we lost
-    this.heartsText.setText('\u2665'.repeat(this.hearts) + '\u2661'.repeat(this.maxHearts - this.hearts));
+    // Hearts in the corner: a beating heart for each one we have, a dark still one for each we lost
+    if (this.hasHeartSprites) {
+      const key = this.hearts + '/' + this.maxHearts;
+      if (key !== this.heartKey) {          // only rebuild when the number of hearts changes
+        this.heartKey = key;
+        this.heartSprites.forEach(h => h.destroy());
+        this.heartSprites = [];
+        const spacing = 26;
+        for (let i = 0; i < this.maxHearts; i++) {
+          // Lay them out right-to-left from the corner, so the row grows toward the left
+          const x = this.scale.width - 12 - 13 - (this.maxHearts - 1 - i) * spacing;
+          const heart = this.add.sprite(x, 22, 'heart').setDepth(8);
+          if (i < this.hearts) {
+            heart.play('heart-beat');
+          } else {
+            heart.setFrame(0).setAlpha(0.3).setTint(0x333333);   // lost heart: dim and still
+          }
+          this.heartSprites.push(heart);
+        }
+      }
+    } else {
+      // Backup if the picture didn't load: the old text hearts
+      this.heartsText.setText('\u2665'.repeat(this.hearts) + '\u2661'.repeat(this.maxHearts - this.hearts));
+    }
   }
 
   update() {
