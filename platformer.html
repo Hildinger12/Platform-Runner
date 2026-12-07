@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Simple Platformer (Phaser)</title>
+<title>Platform Runner</title>
 <style>
   :root { --bg:#f4f4f0; --fg:#222; --sky:#cfe8ff; box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#1c1c1e; --fg:#eee; --sky:#1d2b44; } }
@@ -19,7 +19,7 @@
 </head>
 <body>
 <div id="game"></div>
-<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins! Press P or Esc to pause, M to mute. On a phone, use the on-screen buttons.</p>
+<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins, stomp slimes, and find the key to open the chapter doors. Save the princess from the Slime King! Press P or Esc to pause, M to mute. On a phone, use the on-screen buttons.</p>
 <script>
 // ---------------------------------------------------------------
 // Levels: each level is a list of platforms, coins and a start position.
@@ -857,9 +857,7 @@ class GameScene extends Phaser.Scene {
     this.paused = false;
     this.pauseObjs = [];
 
-    // TEMPORARY test shortcut: add ?level=12 to the page address to start on the 12th level of a run
-    const jump = parseInt(new URLSearchParams(location.search).get('level'), 10);
-    this.loadLevel(jump >= 1 && jump <= levels.length ? jump - 1 : 0);
+    this.loadLevel(0);
     this.showIntro();
   }
 
