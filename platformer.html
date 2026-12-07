@@ -234,6 +234,56 @@ const levels = [
       {x:460, y:158, minX:430, maxX:490, speed:50},
     ],
   },
+  // Moving platforms: movers is a list of { axis, x, y, min, max, speed }.
+  //   axis 'x' = slides left and right, axis 'y' = rides up and down.
+  //   x and y are the platform's top-left corner to start with, min and max are how far that
+  //   corner travels along the axis, and speed is in pixels per second. Each one is 64 pixels wide.
+  { // Level 13: the ferry
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:100, h:30},
+      {x:540, y:330, w:100, h:30},
+      {x:250, y:200, w:90,  h:14},
+      {x:400, y:150, w:90,  h:14},
+      {x:120, y:140, w:90,  h:14},
+    ],
+    movers: [{axis:'x', x:110, y:300, min:110, max:476, speed:55}],
+    coins: [{x:200, y:275}, {x:320, y:275}, {x:440, y:275}, {x:295, y:170}, {x:445, y:120}, {x:165, y:110}, {x:590, y:300}],
+    enemies: [{x:295, y:188, minX:270, maxX:320, speed:35}],
+  },
+  { // Level 14: two elevators
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:120, h:30},
+      {x:240, y:330, w:150, h:30},
+      {x:470, y:330, w:170, h:30},
+      {x:240, y:140, w:140, h:14},
+    ],
+    movers: [
+      {axis:'y', x:160, y:310, min:140, max:310, speed:45},
+      {axis:'y', x:398, y:310, min:140, max:310, speed:45},
+    ],
+    coins: [{x:190, y:200}, {x:310, y:110}, {x:430, y:200}, {x:300, y:300}, {x:550, y:300}, {x:610, y:300}, {x:60, y:300}],
+    enemies: [
+      {x:315, y:318, minX:260, maxX:370, speed:50},
+      {x:555, y:318, minX:500, maxX:610, speed:60},
+    ],
+  },
+  { // Level 15: the sky ride
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:100, h:30},
+      {x:540, y:100, w:100, h:14},
+      {x:140, y:160, w:80,  h:14},
+    ],
+    movers: [
+      {axis:'x', x:110, y:290, min:110, max:230, speed:50},
+      {axis:'x', x:250, y:230, min:250, max:380, speed:50},
+      {axis:'x', x:300, y:170, min:300, max:440, speed:55},
+    ],
+    coins: [{x:180, y:262}, {x:320, y:200}, {x:380, y:140}, {x:570, y:70}, {x:180, y:130}, {x:50, y:300}],
+    enemies: [{x:590, y:88, minX:565, maxX:615, speed:40}],
+  },
 ];
 
 // Same feel as the old hand-made version, converted from "per frame" to "per second"
@@ -435,6 +485,9 @@ class MenuScene extends Phaser.Scene {
     // Heart pickup: 5 frames, used for the hearts in the top-right corner
     this.load.spritesheet('heart', 'assets/pickups/32px/heart-32px_strip5.png', { frameWidth: 32, frameHeight: 32 });
 
+    // Moving platform: 8 animated frames, each 32 x 8 pixels
+    this.load.spritesheet('mover', 'assets/pixel-adventure/platforms/brown-on.png', { frameWidth: 32, frameHeight: 8 });
+
     // Pink Man: one strip of 32 x 32 frames per action
     const pink = 'assets/pixel-adventure/pink-man/';
     for (const name of ['idle', 'run', 'jump', 'fall', 'double-jump']) {
@@ -456,6 +509,13 @@ class MenuScene extends Phaser.Scene {
       make('pink-jump',   'pink-jump',        1,  -1);   // 1 frame
       make('pink-fall',   'pink-fall',        1,  -1);   // 1 frame
       make('pink-double', 'pink-double-jump', 18, 0);    // 6 frames, plays once (0 = no repeat)
+    }
+
+    if (this.textures.exists('mover')) {
+      this.textures.get('mover').setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists('mover-anim')) {
+        this.anims.create({ key: 'mover-anim', frames: this.anims.generateFrameNumbers('mover', { start: 0, end: 7 }), frameRate: 10, repeat: -1 });
+      }
     }
 
     // Looping animations for the bonus pickups
@@ -539,6 +599,7 @@ class GameScene extends Phaser.Scene {
     this.coins = this.physics.add.staticGroup();
     this.enemies = this.physics.add.group({ allowGravity: false, immovable: true });
     this.pickups = this.physics.add.staticGroup();   // gems, stars and potions
+    this.movers = this.physics.add.group({ allowGravity: false, immovable: true });   // moving platforms
     this.pendingHit = false;   // set when an enemy touches us; handled safely in update()
 
     // The player is the Pink Man sprite (or a red rectangle if the pictures didn't load)
@@ -559,6 +620,7 @@ class GameScene extends Phaser.Scene {
 
     // Collisions: stop the player on platforms; call collectCoin when touching a coin
     this.physics.add.collider(this.player, this.platforms);
+    this.physics.add.collider(this.player, this.movers, this.rideMover, null, this);
     this.physics.add.overlap(this.player, this.coins, this.collectCoin, null, this);
     this.physics.add.overlap(this.player, this.enemies, this.touchEnemy, null, this);
     this.physics.add.overlap(this.player, this.pickups, this.collectPickup, null, this);
@@ -716,6 +778,7 @@ class GameScene extends Phaser.Scene {
     this.platforms.clear(true, true);
     this.coins.clear(true, true);
     this.pickups.clear(true, true);
+    this.movers.clear(true, true);
     this.enemies.clear(true, true);
     this.pendingHit = false;
 
@@ -743,6 +806,23 @@ class GameScene extends Phaser.Scene {
       enemy.body.setImmovable(true);
       enemy.body.setVelocityX(e.speed);
       enemy.patrol = e;   // remember this enemy's patrol range and speed
+    }
+
+    for (const m of (level.movers || [])) {
+      // Phaser positions things by their center, so add half of 64 x 16 (the picture is drawn at 2x size)
+      const cx = m.x + 32, cy = m.y + 8;
+      let plat;
+      if (this.textures.exists('mover')) plat = this.add.sprite(cx, cy, 'mover').setScale(2).play('mover-anim');
+      else plat = this.add.rectangle(cx, cy, 64, 16, 0x8d6e63);   // backup if the picture failed to load
+      this.movers.add(plat);
+      plat.body.setAllowGravity(false);
+      plat.body.setImmovable(true);
+      plat.mover = m;
+      // Start by heading toward the far end (a platform that starts at its max end heads back)
+      const pos = m.axis === 'x' ? m.x : m.y;
+      plat.dir = pos >= m.max ? -1 : 1;
+      if (m.axis === 'x') plat.body.setVelocityX(plat.dir * m.speed);
+      else plat.body.setVelocityY(plat.dir * m.speed);
     }
 
     this.spawnPickups(level);
@@ -900,6 +980,14 @@ class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: t, y: t.y - 28, alpha: 0, duration: 800, onComplete: () => t.destroy() });
   }
 
+  // Called while the player touches a moving platform. If we're standing on top of it,
+  // carry the player along sideways (otherwise it would slide out from under their feet).
+  rideMover(player, plat) {
+    if (player.body.touching.down && plat.body.touching.up) {
+      player.body.x += plat.body.deltaX();
+    }
+  }
+
   touchEnemy(player, enemy) {
     if (this.time.now < this.invincibleUntil) {   // star power: just walk through enemies
       enemy.destroy();
@@ -1035,6 +1123,20 @@ class GameScene extends Phaser.Scene {
       if (!grounded) anim = this.time.now < this.doubleJumpUntil ? 'pink-double' : (body.velocity.y < 0 ? 'pink-jump' : 'pink-fall');
       else anim = (left || right) ? 'pink-run' : 'pink-idle';
       this.player.play(anim, true);   // true = don't restart it if it's already playing
+    }
+
+    // 3a2. Moving platforms turn around when they reach either end of their path
+    for (const plat of this.movers.getChildren()) {
+      const m = plat.mover;
+      if (m.axis === 'x') {
+        const left = plat.x - 32;   // the platform's left edge
+        if (left <= m.min) plat.dir = 1; else if (left >= m.max) plat.dir = -1;
+        plat.body.setVelocityX(plat.dir * m.speed);
+      } else {
+        const top = plat.y - 8;     // the platform's top edge
+        if (top <= m.min) plat.dir = 1; else if (top >= m.max) plat.dir = -1;
+        plat.body.setVelocityY(plat.dir * m.speed);
+      }
     }
 
     // 3b. Enemies walk back and forth between their patrol limits
