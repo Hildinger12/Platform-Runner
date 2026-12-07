@@ -912,7 +912,7 @@ class GameScene extends Phaser.Scene {
       circle.on('pointerdown', () => { circle.setFillStyle(0xffffff, 0.5); onDown(); });
       const release = () => { circle.setFillStyle(0xffffff, 0.28); if (onUp) onUp(); };
       circle.on('pointerup', release);
-      circle.on('pointerout', release);
+      circle.on('pointerout', () => { if (this.cameras.main.zoom > 0.999) release(); });   // while zooming, the button slides away from your finger: keep holding
       circle.on('pointerupoutside', release);
     };
 
@@ -1035,6 +1035,9 @@ class GameScene extends Phaser.Scene {
     // Which chapter are we in? That decides the look: 0 = meadow, 1 = swamp, 2 = sky
     const ends = this.chapterEnds();
     const theme = THEMES[ends.filter(e => e < i + 1).length] || THEMES[0];
+    // Plain colour behind everything, so the zoomed-out view never shows empty space
+    const skyColors = { meadow: 0x8fd0ff, swamp: 0x2a1f4d, sky: 0xff9966, castle: 0x1a0f1f };
+    this.scenery.push(this.add.rectangle(this.scale.width / 2, this.scale.height / 2, 2400, 1800, skyColors[theme] || 0x8fd0ff).setDepth(-20));
     if (this.textures.exists(theme + '-bg')) {
       this.scenery.push(this.add.image(this.scale.width / 2, this.scale.height / 2, theme + '-bg').setDepth(-10));
     }
@@ -1741,8 +1744,21 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // Zoom out smoothly when the player jumps above the top of the screen, so you can still see them
+  updateCameraZoom() {
+    const cam = this.cameras.main;
+    let target = 1;
+    if (!this.menuOpen && !this.paused && this.player && this.player.active) {
+      const need = this.player.body.top - 24;                    // we want to see 24 pixels above the player's head
+      if (need < 0) target = Phaser.Math.Clamp(180 / (180 - need), 0.6, 1);   // 180 = half the screen height
+    }
+    const z = (this.menuOpen || this.paused) ? 1 : cam.zoom + (target - cam.zoom) * 0.15;   // ease toward the target
+    cam.setZoom(Math.abs(z - 1) < 0.002 ? 1 : z);
+  }
+
   update() {
     this.syncTouchButtons();
+    this.updateCameraZoom();
 
     // P or Esc opens and closes the pause menu (not while choosing an upgrade or after winning)
     const pausePressed = Phaser.Input.Keyboard.JustDown(this.keys.P) || Phaser.Input.Keyboard.JustDown(this.keys.ESC);
