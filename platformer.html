@@ -444,16 +444,16 @@ const KEY_DROP_CHANCE = 0.3;   // chance that a squashed slime drops a (blue) ch
 const CHEST_POINTS = 10;       // points for opening the chest
 // available() says whether an upgrade makes sense right now; apply() does it.
 const UPGRADES = [
-  { name: 'More hearts',   desc: '+1 max heart (and fill it)', suit: '\u2665',
+  { name: 'More hearts',   desc: '+1 max heart (and fill it)', icon: 'heart',
     available: s => s.maxHearts < 6,
     apply: s => { s.maxHearts += 1; s.hearts += 1; } },
-  { name: 'Heal',          desc: 'Restore all lost hearts', suit: '\u2666',
+  { name: 'Heal',          desc: 'Restore all lost hearts', icon: 'cross',
     available: s => s.hearts < s.maxHearts,
     apply: s => { s.hearts = s.maxHearts; } },
-  { name: 'Extra jump',    desc: '+1 mid-air jump', suit: '\u2660',
+  { name: 'Extra jump',    desc: '+1 mid-air jump', icon: 'chevrons',
     available: s => s.maxJumps < 4,
     apply: s => { s.maxJumps += 1; } },
-  { name: 'Faster runner', desc: '+20% running speed', suit: '\u2663',
+  { name: 'Faster runner', desc: '+20% running speed', icon: 'bolt',
     available: s => s.speed < BASE_SPEED * 1.6,
     apply: s => { s.speed = Math.round(s.speed * 1.2); } },
 ];
@@ -1334,38 +1334,87 @@ class GameScene extends Phaser.Scene {
     const white = { fontFamily: 'system-ui, sans-serif', color: '#ffffff' };
     const W = this.scale.width, H = this.scale.height;
 
-    objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.75).setDepth(10));
-    objs.push(this.add.text(W / 2, 28, 'Level ' + (this.levelIndex + 1) + ' clear! Pick a card',
-      { ...white, fontSize: '24px' }).setOrigin(0.5).setDepth(11));
+    objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x120a06, 0.88).setDepth(10));   // dim, candle-lit dark
+    objs.push(this.add.text(W / 2, 28, 'Level ' + (this.levelIndex + 1) + ' clear! Choose your boon',
+      { fontFamily: 'Georgia, "Palatino Linotype", serif', fontSize: '25px', fontStyle: 'bold', color: '#f2d27a', stroke: '#2a1408', strokeThickness: 4 }).setOrigin(0.5).setDepth(11));
 
     this.menuChoices = pool;
-    // Each upgrade is a playing card: rank number in the corners, a big suit in the middle,
-    // the name, then the description - all kept inside the card.
+    // Medieval tarot-style cards: aged parchment, an iron-and-gold border, a heraldic icon,
+    // a red banner with the name, and the description in dark ink. Roman numerals in the corners.
     const CW = 150, CH = 232, CY = 190;
+    const ROMAN = ['I', 'II', 'III'];
+    const GOLD = 0xd4a838, IRON = 0x2a1f18, RED = 0x8c1c1c;
+    const serif = 'Georgia, "Palatino Linotype", serif';
+
+    // Draws a little heraldic icon centred on (0, 0) inside graphics g
+    const drawIcon = (g, kind) => {
+      if (kind === 'heart') {
+        g.fillStyle(0xb71c1c, 1);
+        g.fillCircle(-9, -6, 11); g.fillCircle(9, -6, 11);
+        g.fillTriangle(-19, -1, 19, -1, 0, 24);
+      } else if (kind === 'cross') {
+        g.fillStyle(0xb71c1c, 1);
+        g.fillRect(-7, -22, 14, 44); g.fillRect(-22, -7, 44, 14);
+        g.lineStyle(2, GOLD, 1); g.strokeRect(-7, -22, 14, 44); g.strokeRect(-22, -7, 44, 14);
+      } else if (kind === 'chevrons') {
+        g.fillStyle(0x1b5e20, 1);
+        for (const dy of [-12, 6]) {   // two arrow-heads pointing up, each made of 4 triangles
+          g.fillTriangle(-20, dy + 6, 0, dy - 14, 0, dy - 6); g.fillTriangle(-20, dy + 6, 0, dy - 6, -20, dy + 14);
+          g.fillTriangle(0, dy - 14, 20, dy + 6, 20, dy + 14); g.fillTriangle(0, dy - 14, 20, dy + 14, 0, dy - 6);
+        }
+      } else if (kind === 'bolt') {
+        g.fillStyle(0x1565c0, 1);
+        g.fillTriangle(4, -24, -14, 4, 2, -6); g.fillTriangle(-14, 4, -2, 4, 2, -6);
+        g.fillTriangle(2, -6, -2, 4, 14, -6); g.fillTriangle(-2, 4, -6, 24, 14, -6);
+      }
+      g.lineStyle(2, IRON, 1);   // dark outline so it looks inked
+    };
+
     pool.forEach((u, i) => {
       const x = W / (pool.length + 1) * (i + 1);
-      const red = u.suit === '\u2665' || u.suit === '\u2666';
-      const ink = red ? '#c62828' : '#22222e';
       const card = this.add.container(x, CY).setDepth(11);
 
       const face = this.add.graphics();
-      face.fillStyle(0x000000, 0.35); face.fillRoundedRect(-CW / 2 + 4, -CH / 2 + 5, CW, CH, 12);   // soft shadow
-      face.fillStyle(0xfff8e7, 1);    face.fillRoundedRect(-CW / 2, -CH / 2, CW, CH, 12);            // cream card
-      face.lineStyle(3, 0x22222e, 1); face.strokeRoundedRect(-CW / 2, -CH / 2, CW, CH, 12);
-      face.lineStyle(1, red ? 0xc62828 : 0x22222e, 0.35); face.strokeRoundedRect(-CW / 2 + 7, -CH / 2 + 7, CW - 14, CH - 14, 8);   // inner border
+      face.fillStyle(0x000000, 0.45); face.fillRoundedRect(-CW / 2 + 4, -CH / 2 + 6, CW, CH, 8);    // shadow
+      face.fillStyle(0xe6d3a3, 1);    face.fillRoundedRect(-CW / 2, -CH / 2, CW, CH, 8);             // parchment
+      face.fillStyle(0xcdb27c, 0.55);                                                                // aged, darker edges
+      face.fillRoundedRect(-CW / 2, -CH / 2, CW, 10, 8); face.fillRoundedRect(-CW / 2, CH / 2 - 10, CW, 10, 8);
+      face.lineStyle(4, IRON, 1);     face.strokeRoundedRect(-CW / 2, -CH / 2, CW, CH, 8);           // iron frame
+      face.lineStyle(2, GOLD, 1);     face.strokeRect(-CW / 2 + 7, -CH / 2 + 7, CW - 14, CH - 14);   // gold inner line
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {                                 // gold corner studs
+        face.fillStyle(GOLD, 1); face.fillCircle(sx * (CW / 2 - 7), sy * (CH / 2 - 7), 4);
+        face.lineStyle(1, IRON, 1); face.strokeCircle(sx * (CW / 2 - 7), sy * (CH / 2 - 7), 4);
+      }
       card.add(face);
 
-      const corner = (cx, cy, flip) => {
-        const t = this.add.text(cx, cy, String(i + 1) + '\n' + u.suit, { fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: ink, align: 'center', lineSpacing: -2 }).setOrigin(0.5);
+      // Icon on a round shield-like medallion
+      const medal = this.add.graphics();
+      medal.fillStyle(0xf3e6c0, 1); medal.fillCircle(0, -52, 36);
+      medal.lineStyle(3, IRON, 1);  medal.strokeCircle(0, -52, 36);
+      medal.lineStyle(1, GOLD, 1);  medal.strokeCircle(0, -52, 31);
+      card.add(medal);
+      const icon = this.add.graphics(); icon.setPosition(0, -52);
+      drawIcon(icon, u.icon);
+      card.add(icon);
+
+      // Roman numerals in two corners
+      const numeral = (cx, cy, flip) => {
+        const t = this.add.text(cx, cy, ROMAN[i], { fontFamily: serif, fontSize: '15px', fontStyle: 'bold', color: '#3b2a1a' }).setOrigin(0.5);
         if (flip) t.setAngle(180);
         card.add(t);
       };
-      corner(-CW / 2 + 22, -CH / 2 + 26, false);
-      corner(CW / 2 - 22, CH / 2 - 26, true);
+      numeral(-CW / 2 + 22, -CH / 2 + 22, false);
+      numeral(CW / 2 - 22, CH / 2 - 22, true);
 
-      card.add(this.add.text(0, -58, u.suit, { fontFamily: 'Georgia, serif', fontSize: '52px', color: ink }).setOrigin(0.5));
-      card.add(this.add.text(0, -4, u.name, { fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: ink, align: 'center', wordWrap: { width: CW - 56 } }).setOrigin(0.5));
-      card.add(this.add.text(0, 44, u.desc, { fontFamily: 'system-ui, sans-serif', fontSize: '13px', color: '#33333f', align: 'center', wordWrap: { width: CW - 50 } }).setOrigin(0.5, 0.5));
+      // Red banner with the name
+      const banner = this.add.graphics();
+      banner.fillStyle(RED, 1); banner.fillRect(-CW / 2 + 12, -2, CW - 24, 28);
+      banner.fillTriangle(-CW / 2 + 12, -2, -CW / 2 + 12, 26, -CW / 2 + 4, 12);   // swallow-tail ends
+      banner.fillTriangle(CW / 2 - 12, -2, CW / 2 - 12, 26, CW / 2 - 4, 12);
+      banner.lineStyle(2, GOLD, 1); banner.strokeRect(-CW / 2 + 12, -2, CW - 24, 28);
+      card.add(banner);
+      card.add(this.add.text(0, 12, u.name, { fontFamily: serif, fontSize: '15px', fontStyle: 'bold', color: '#f6dd8e', align: 'center', wordWrap: { width: CW - 34 } }).setOrigin(0.5));
+      card.add(this.add.text(0, 66, u.desc, { fontFamily: serif, fontSize: '13px', fontStyle: 'italic', color: '#3b2a1a', align: 'center', wordWrap: { width: CW - 50 } }).setOrigin(0.5));
 
       card.setSize(CW, CH);
       card.setInteractive({ useHandCursor: true });
@@ -1373,7 +1422,7 @@ class GameScene extends Phaser.Scene {
       card.on('pointerout',  () => this.tweens.add({ targets: card, y: CY, duration: 120 }));
       card.on('pointerdown', () => this.chooseUpgrade(u));
       objs.push(card);
-      objs.push(this.add.text(x, CY + CH / 2 + 18, 'Press ' + (i + 1) + ' or click', { ...white, fontSize: '13px', color: '#bbbbbb' }).setOrigin(0.5).setDepth(12));
+      objs.push(this.add.text(x, CY + CH / 2 + 18, 'Press ' + (i + 1) + ' or click', { fontFamily: serif, fontSize: '13px', color: '#c9b27a' }).setOrigin(0.5).setDepth(12));
     });
   }
 
