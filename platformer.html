@@ -250,7 +250,26 @@ function sfx(scene, name) {
 class MenuScene extends Phaser.Scene {
   constructor() { super('menu'); }
 
+  // preload() runs first: this is where image files are loaded.
+  // A "spritesheet" is a strip of animation frames; each frame here is 32 x 32 pixels.
+  preload() {
+    this.load.spritesheet('coin', 'assets/pickups/32px/coin-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
+  }
+
   create() {
+    // Keep the pixel art crisp, and build the spinning-coin animation (8 frames, 10 per second)
+    if (this.textures.exists('coin')) {
+      this.textures.get('coin').setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists('coin-spin')) {
+        this.anims.create({
+          key: 'coin-spin',
+          frames: this.anims.generateFrameNumbers('coin', { start: 0, end: 7 }),
+          frameRate: 10,
+          repeat: -1,   // loop forever
+        });
+      }
+    }
+
     const W = this.scale.width, H = this.scale.height;
     const color = getComputedStyle(document.body).color;
     const font = { fontFamily: 'system-ui, sans-serif', color };
@@ -384,8 +403,15 @@ class GameScene extends Phaser.Scene {
       this.platforms.add(r);
     }
     for (const c of level.coins) {
-      const coin = this.add.circle(c.x, c.y, 8, 0xf5c518);
-      this.coins.add(coin);
+      let coin;
+      if (this.textures.exists('coin')) {
+        coin = this.add.sprite(c.x, c.y, 'coin').play('coin-spin');
+        this.coins.add(coin);
+        coin.body.setSize(20, 20);   // the touchable area is a bit smaller than the 32 x 32 picture
+      } else {
+        coin = this.add.circle(c.x, c.y, 8, 0xf5c518);   // backup if the picture failed to load
+        this.coins.add(coin);
+      }
     }
 
     for (const e of (level.enemies || [])) {
@@ -601,6 +627,7 @@ new Phaser.Game({
   width: 640,
   height: 360,
   parent: 'game',
+  loader: { imageLoadType: 'HTMLImageElement' },   // lets pictures load even when the page is opened as a plain file
   input: { activePointers: 3 },                     // enough for multi-touch
   transparent: true,                                // lets our CSS sky color show through
   scale: { mode: Phaser.Scale.FIT },                // shrinks to fit small screens
