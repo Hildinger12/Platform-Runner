@@ -931,17 +931,31 @@ class GameScene extends Phaser.Scene {
     this.hasDoor = true;
   }
 
-  // All coins taken: the key appears where the last coin was
+  // All coins taken: the key appears on a RANDOM platform, far from the player and the door
   spawnKey() {
     this.keySpawned = true;
-    const pos = this.lastCoin || { x: 320, y: 180 };
+    const level = levels[this.order[this.levelIndex]];
+    const door = this.doors.getChildren()[0];
+    let pos = null, bestScore2 = -1;
+    for (let tries = 0; tries < 80; tries++) {
+      const plat = Phaser.Utils.Array.GetRandom(level.platforms);
+      if (plat.w < 40) continue;
+      const x = Phaser.Math.Between(plat.x + 20, plat.x + plat.w - 20);
+      const y = plat.y - 20;   // floats just above the platform
+      const fromPlayer = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
+      const fromDoor = door ? Phaser.Math.Distance.Between(x, y, door.x, door.y) : 999;
+      const score = Math.min(fromPlayer, 250) + Math.min(fromDoor, 150);
+      if (score > bestScore2) { bestScore2 = score; pos = { x, y }; }
+      if (fromPlayer > 150 && fromDoor > 100) break;   // good enough
+    }
+    if (!pos) pos = { x: 320, y: 120 };
     let key;
     if (this.textures.exists('key')) key = this.add.sprite(pos.x, pos.y, 'key').play('key-anim');
     else key = this.add.circle(pos.x, pos.y, 8, 0xffd54a);
     key.setDepth(2);
     this.keyItems.add(key);
     key.body.setSize(20, 20);
-    this.messageText.setText('Grab the key!');
+    this.messageText.setText("Find the key!");
     sfx(this, 'pick');
   }
 
