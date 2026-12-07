@@ -399,6 +399,20 @@ const levels = [
       {x:320, y:48,  minX:285, maxX:355, speed:40},
     ],
   },
+  // ---- The boss: stomp the Slime King to free the princess. No coins here. ----
+  { // Level 21: the Slime King
+    boss: { x: 480, minX: 70, maxX: 570, hp: 5, speed: 60 },
+    princess: { x: 320, y: 150 },   // y = the top of the platform she stands on
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:640, h:30},
+      {x:40,  y:235, w:110, h:14},
+      {x:490, y:235, w:110, h:14},
+      {x:265, y:150, w:110, h:14},
+    ],
+    coins: [],
+    enemies: [],
+  },
 ];
 
 // Same feel as the old hand-made version, converted from "per frame" to "per second"
@@ -625,6 +639,11 @@ class MenuScene extends Phaser.Scene {
       this.load.spritesheet(th + '-decor', 'assets/scenery/' + th + '-decor.png', { frameWidth: 24, frameHeight: 24 });
     }
 
+    // Boss fight art (original, tools/make_boss.py): the Slime King (10 frames of 96 x 96), the princess and her cage
+    this.load.spritesheet('slime-king', 'assets/boss/slime-king.png', { frameWidth: 96, frameHeight: 96 });
+    this.load.spritesheet('princess', 'assets/boss/princess.png', { frameWidth: 32, frameHeight: 40 });
+    this.load.image('cage', 'assets/boss/cage.png');
+
     // Treasure chest: frames 0-2 closed, 3-9 opening (SpritePilot pack)
     this.load.spritesheet('chest', 'assets/pickups/32px/chest-32px_strip10.png', { frameWidth: 32, frameHeight: 32 });
 
@@ -658,7 +677,7 @@ class MenuScene extends Phaser.Scene {
       make('pink-double', 'pink-double-jump', 18, 0);    // 6 frames, plays once (0 = no repeat)
     }
 
-    for (const look of SLIME_LOOKS) {
+    for (const look of [...SLIME_LOOKS, 'king']) {   // 'king' is the boss: same frame order as the small slimes
       const key = 'slime-' + look;
       if (!this.textures.exists(key)) continue;
       this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
@@ -708,6 +727,13 @@ class MenuScene extends Phaser.Scene {
     for (const th of THEMES) for (const part of ['bg', 'float', 'ground', 'decor']) {
       if (this.textures.exists(th + '-' + part)) this.textures.get(th + '-' + part).setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
+    if (this.textures.exists('princess')) {
+      this.textures.get('princess').setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists('princess-idle')) {
+        this.anims.create({ key: 'princess-idle', frames: this.anims.generateFrameNumbers('princess', { start: 0, end: 3 }), frameRate: 3, repeat: -1 });
+      }
+    }
+    if (this.textures.exists('cage')) this.textures.get('cage').setFilter(Phaser.Textures.FilterMode.NEAREST);
     if (this.textures.exists('chest')) {
       this.textures.get('chest').setFilter(Phaser.Textures.FilterMode.NEAREST);
       if (!this.anims.exists('chest-open')) {
@@ -839,6 +865,34 @@ class GameScene extends Phaser.Scene {
     // TEMPORARY test shortcut: add ?level=12 to the page address to start on the 12th level of a run
     const jump = parseInt(new URLSearchParams(location.search).get('level'), 10);
     this.loadLevel(jump >= 1 && jump <= levels.length ? jump - 1 : 0);
+    this.showIntro();
+  }
+
+  // The story, shown when a run starts: the Slime King has captured the princess
+  showIntro() {
+    const W = this.scale.width, H = this.scale.height;
+    const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff', align: 'center' };
+    const objs = [];
+    objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x101826, 0.94).setDepth(30));
+    objs.push(this.add.text(W / 2, 52, 'The princess has been captured!', { ...font, fontSize: '30px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
+    if (this.textures.exists('slime-king')) objs.push(this.add.sprite(170, 190, 'slime-king', 0).setDepth(31));
+    if (this.textures.exists('princess')) {
+      objs.push(this.add.image(480, 190, 'cage').setDepth(32));
+      objs.push(this.add.sprite(480, 198, 'princess').play('princess-idle').setDepth(31));
+    }
+    objs.push(this.add.text(W / 2, 276, 'The Slime King locked her in a cage at the end of his castle.\nCollect coins, stomp slimes and get through all four chapters to save her!', { ...font, fontSize: '16px', lineSpacing: 6 }).setOrigin(0.5).setDepth(31));
+    objs.push(this.add.text(W / 2, 330, (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to begin', { ...font, fontSize: '15px', color: '#ffd54a' }).setOrigin(0.5).setDepth(31));
+    this.menuOpen = true;
+    this.physics.pause();
+    const go = () => {
+      if (!this.continueFn) return;
+      this.continueFn = null;
+      objs.forEach(o => o.destroy());
+      this.menuOpen = false;
+      this.physics.resume();
+    };
+    this.continueFn = go;
+    this.time.delayedCall(400, () => objs[0].setInteractive().on('pointerdown', go));
   }
 
   // On-screen buttons for phones and tablets (add ?touch=1 to the page address to see them on a computer)
@@ -1038,6 +1092,42 @@ class GameScene extends Phaser.Scene {
       enemy.patrol = e;   // remember this enemy's patrol range and speed
     }
 
+    this.isBossLevel = !!level.boss;
+    this.boss = null;
+    if (level.boss) {
+      const b = level.boss;
+      let king;
+      if (this.textures.exists('slime-king')) {
+        king = this.add.sprite(b.x, 330 - 48, 'slime-king').play('slime-king-walk');   // 96 x 96, standing on the ground (y = 330)
+        king.look = 'king';
+        this.enemies.add(king);
+        king.body.setSize(78, 60);
+        king.body.setOffset(9, 36);
+      } else {
+        king = this.add.rectangle(b.x, 330 - 30, 78, 60, 0xb71c1c);
+        this.enemies.add(king);
+      }
+      king.setDepth(3);
+      king.body.setAllowGravity(false);
+      king.body.setImmovable(true);
+      king.body.setVelocityX(-b.speed);
+      king.patrol = { minX: b.minX, maxX: b.maxX, speed: b.speed };
+      king.boss = true; king.hp = b.hp; king.hurtUntil = 0;
+      this.boss = king;
+      this.bossText = this.add.text(this.scale.width / 2, 8, '', { fontFamily: 'system-ui, sans-serif', fontSize: '18px', color: '#ff6b6b', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5, 0).setDepth(20);
+      this.scenery.push(this.bossText);
+      this.updateBossText();
+    }
+    if (level.princess) {
+      const pr = level.princess;
+      if (this.textures.exists('princess')) {
+        this.princess = this.add.sprite(pr.x, pr.y - 20, 'princess').play('princess-idle').setDepth(1);
+        this.scenery.push(this.princess);
+        this.cage = this.add.image(pr.x, pr.y - 28, 'cage').setDepth(2);
+        this.scenery.push(this.cage);
+      }
+    }
+
     for (const m of (level.movers || [])) {
       // Phaser positions things by their center, so add half of 64 x 16 (the picture is drawn at 2x size)
       const cx = m.x + 32, cy = m.y + 8;
@@ -1060,7 +1150,7 @@ class GameScene extends Phaser.Scene {
 
     this.respawn();
     this.levelDoneTimer = null;
-    this.messageText.setText(this.hasDoor ? 'Collect the coins, then find the key!' : '');
+    this.messageText.setText(this.hasDoor ? 'Collect the coins, then find the key!' : (level.boss ? 'Stomp the Slime King 5 times to save the princess!' : ''));
     this.updateHud();
   }
 
@@ -1208,9 +1298,9 @@ class GameScene extends Phaser.Scene {
     //   1st: levels with no enemies,  2nd: levels with slimes,  3rd: levels with moving platforms.
     // Level 1 always comes first, and inside each group the levels are shuffled.
     // this.order holds positions in the `levels` list, e.g. [0, 3, 1, 8, ...]
-    const tierOf = l => l.finale ? 3 : (l.movers && l.movers.length) ? 2 : ((l.enemies && l.enemies.length) ? 1 : 0);
+    const tierOf = l => l.boss ? 4 : l.finale ? 3 : (l.movers && l.movers.length) ? 2 : ((l.enemies && l.enemies.length) ? 1 : 0);
     this.order = [0];
-    for (let tier = 0; tier <= 3; tier++) {
+    for (let tier = 0; tier <= 4; tier++) {
       const group = levels.map((l, i) => i).filter(i => i !== 0 && tierOf(levels[i]) === tier);
       this.order.push(...Phaser.Utils.Array.Shuffle(group));
     }
@@ -1413,8 +1503,73 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  updateBossText() {
+    if (!this.boss || !this.bossText) return;
+    this.bossText.setText('Slime King  ' + '\u2665'.repeat(Math.max(0, this.boss.hp)) + '\u2661'.repeat(Math.max(0, 5 - this.boss.hp)));
+  }
+
+  // The boss took a hit
+  damageBoss(king) {
+    king.hp -= 1;
+    king.hurtUntil = this.time.now + 1300;   // can't be hurt again for a moment, so one stomp = one hit
+    sfx(this, 'stomp');
+    this.addPoints(5);
+    this.floatText(king.x, king.y - 60, '+5');
+    this.updateBossText();
+    if (king.hp <= 0) { this.defeatBoss(king); return; }
+    king.patrol.speed *= 1.2;                               // angrier and faster
+    king.body.setVelocityX(king.body.velocity.x < 0 ? -king.patrol.speed : king.patrol.speed);
+    if (king.hp === 3 || king.hp === 1) this.spawnMinion();   // he calls a helper
+  }
+
+  // A small slime joins the fight
+  spawnMinion() {
+    const left = Math.random() < 0.5;
+    const e = { x: left ? 100 : 540, minX: left ? 60 : 500, maxX: left ? 220 : 600, speed: 60 };
+    const look = Phaser.Utils.Array.GetRandom(SLIME_LOOKS);
+    const slime = this.add.sprite(e.x, 330 - 16, 'slime-' + look).play('slime-' + look + '-walk');
+    slime.look = look;
+    this.enemies.add(slime);
+    slime.body.setSize(26, 20); slime.body.setOffset(3, 12);
+    slime.body.setAllowGravity(false); slime.body.setImmovable(true);
+    slime.body.setVelocityX(e.speed);
+    slime.patrol = e;
+  }
+
+  defeatBoss(king) {
+    king.dying = true;
+    king.body.enable = false;
+    king.body.setVelocityX(0);
+    king.play('slime-king-squash');
+    this.tweens.add({ targets: king, alpha: 0, duration: 1200, delay: 500, onComplete: () => king.destroy() });
+    for (const e of this.enemies.getChildren()) if (e !== king && !e.dying) this.killEnemy(e);   // his helpers fall too
+    this.addPoints(25);
+    this.floatText(this.player.x, this.player.y - 20, '+25');
+    // Free the princess
+    if (this.cage) this.tweens.add({ targets: this.cage, y: this.cage.y - 40, alpha: 0, duration: 900 });
+    if (this.princess) this.tweens.add({ targets: this.princess, y: this.princess.y - 24, duration: 260, yoyo: true, repeat: 3, delay: 600 });
+    this.gameWon = true;
+    sfx(this, 'win');
+    this.time.delayedCall(700, () => sfx(this, 'level'));
+    const isNewBest = bestScore > this.startBest;
+    this.messageText.setText('You saved the princess! Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'));
+    this.time.delayedCall(1600, () => this.showPlayAgain());
+  }
+
   touchEnemy(player, enemy) {
     if (enemy.dying) return;
+    if (enemy.boss) {                                  // the Slime King: 5 stomps (or star power) to beat him
+      if (this.time.now < enemy.hurtUntil) return;
+      const starred = this.time.now < this.invincibleUntil;
+      if ((player.body.velocity.y > 0 && player.body.bottom - enemy.body.top < 20) || starred) {
+        this.damageBoss(enemy);
+        player.body.setVelocityY(JUMP * 0.8);
+        this.jumpsLeft = this.maxJumps - 1;
+      } else {
+        this.pendingHit = true;
+      }
+      return;
+    }
     if (this.time.now < this.invincibleUntil) {   // star power: just walk through enemies
       this.killEnemy(enemy);
       sfx(this, 'stomp');
@@ -1577,6 +1732,7 @@ class GameScene extends Phaser.Scene {
       if (enemy.x <= p.minX) enemy.body.setVelocityX(p.speed);
       else if (enemy.x >= p.maxX) enemy.body.setVelocityX(-p.speed);
       if (enemy.look) enemy.setFlipX(enemy.body.velocity.x < 0);   // face the way it walks
+      if (enemy.boss) enemy.setAlpha(this.time.now < enemy.hurtUntil && Math.floor(this.time.now / 80) % 2 ? 0.4 : 1);
     }
 
     // 3c. An enemy ran into us: lose a heart
@@ -1590,7 +1746,9 @@ class GameScene extends Phaser.Scene {
     if (this.player.y > this.scale.height + 40 && !this.gameWon) this.loseHeart();
 
     // 5. All coins collected? Wait about a second, then load the next level (or win)
-    if (!this.gameWon && this.hasDoor && this.coins.countActive(true) === 0) {
+    if (this.isBossLevel) {
+      // the boss level ends when the Slime King falls (see damageBoss), not when coins run out
+    } else if (!this.gameWon && this.hasDoor && this.coins.countActive(true) === 0) {
       if (!this.keySpawned) this.spawnKey();   // the door levels end at the door, not after the coins
     } else if (!this.gameWon && this.coins.countActive(true) === 0) {
       if (this.levelDoneTimer === null) {
