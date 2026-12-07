@@ -1749,10 +1749,10 @@ class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     let target = 1;
     if (!this.menuOpen && !this.paused && this.player && this.player.active) {
-      const need = this.player.body.top - 24;                    // we want to see 24 pixels above the player's head
-      if (need < 0) target = Phaser.Math.Clamp(180 / (180 - need), 0.6, 1);   // 180 = half the screen height
+      const need = this.player.body.top - 10;                    // we want to see 10 pixels above the player's head
+      if (need < 0) target = Phaser.Math.Clamp(180 / (180 - need), 0.8, 1);   // 180 = half the screen height
     }
-    const z = (this.menuOpen || this.paused) ? 1 : cam.zoom + (target - cam.zoom) * 0.15;   // ease toward the target
+    const z = (this.menuOpen || this.paused) ? 1 : cam.zoom + (target - cam.zoom) * 0.08;   // ease toward the target
     cam.setZoom(Math.abs(z - 1) < 0.002 ? 1 : z);
   }
 
