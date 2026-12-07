@@ -93,7 +93,6 @@ const levels = [
       {x:360, y:198, minX:325, maxX:395, speed:40},   // on the middle platform
       {x:550, y:138, minX:505, maxX:595, speed:50},   // on the high platform
     ],
-    upgradeAfter: true,   // finishing this level opens the upgrade menu
   },
   { // Level 6: gaps in the ground
     start: {x:20, y:280},
@@ -154,6 +153,87 @@ const levels = [
       {x:200, y:78,  minX:165, maxX:235, speed:45},
     ],
   },
+  { // Level 9: stones over a pit, then a climb back left
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:200, h:30},
+      {x:440, y:330, w:200, h:30},
+      {x:240, y:300, w:60,  h:14},
+      {x:340, y:260, w:60,  h:14},
+      {x:440, y:220, w:80,  h:14},
+      {x:560, y:170, w:80,  h:14},
+      {x:400, y:120, w:80,  h:14},
+      {x:250, y:100, w:100, h:14},
+      {x:100, y:140, w:90,  h:14},
+      {x:20,  y:200, w:80,  h:14},
+    ],
+    coins: [{x:270, y:270}, {x:370, y:230}, {x:480, y:190}, {x:600, y:140}, {x:440, y:90}, {x:300, y:70}, {x:145, y:110}, {x:60, y:170}],
+    enemies: [
+      {x:540, y:318, minX:470, maxX:610, speed:60},
+      {x:300, y:88,  minX:275, maxX:325, speed:40},
+    ],
+  },
+  { // Level 10: every floor is patrolled
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:640, h:30},
+      {x:0,   y:260, w:260, h:14},
+      {x:380, y:260, w:260, h:14},
+      {x:120, y:190, w:400, h:14},
+      {x:0,   y:120, w:200, h:14},
+      {x:440, y:120, w:200, h:14},
+      {x:240, y:60,  w:160, h:14},
+    ],
+    coins: [{x:40, y:230}, {x:600, y:230}, {x:320, y:160}, {x:50, y:90}, {x:590, y:90}, {x:320, y:30}, {x:320, y:300}],
+    enemies: [
+      {x:300, y:318, minX:60,  maxX:580, speed:100},
+      {x:130, y:248, minX:30,  maxX:230, speed:70},
+      {x:500, y:248, minX:410, maxX:610, speed:70},
+      {x:320, y:178, minX:150, maxX:490, speed:90},
+      {x:100, y:108, minX:30,  maxX:170, speed:50},
+      {x:540, y:108, minX:470, maxX:610, speed:50},
+    ],
+  },
+  { // Level 11: zigzag up and over
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:100, h:30},
+      {x:540, y:330, w:100, h:30},
+      {x:140, y:290, w:70,  h:14},
+      {x:250, y:250, w:70,  h:14},
+      {x:360, y:210, w:70,  h:14},
+      {x:470, y:170, w:110, h:14},
+      {x:360, y:130, w:70,  h:14},
+      {x:250, y:90,  w:70,  h:14},
+      {x:130, y:60,  w:80,  h:14},
+    ],
+    coins: [{x:175, y:260}, {x:285, y:220}, {x:395, y:180}, {x:505, y:140}, {x:395, y:100}, {x:285, y:60}, {x:170, y:30}, {x:580, y:300}],
+    enemies: [
+      {x:590, y:318, minX:560, maxX:620, speed:50},
+      {x:525, y:158, minX:495, maxX:555, speed:40},
+    ],
+  },
+  { // Level 12: three islands
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:160, h:30},
+      {x:240, y:330, w:160, h:30},
+      {x:480, y:330, w:160, h:30},
+      {x:80,  y:250, w:100, h:14},
+      {x:300, y:250, w:100, h:14},
+      {x:520, y:250, w:100, h:14},
+      {x:190, y:170, w:100, h:14},
+      {x:410, y:170, w:100, h:14},
+      {x:300, y:90,  w:100, h:14},
+    ],
+    coins: [{x:130, y:220}, {x:350, y:220}, {x:570, y:220}, {x:240, y:140}, {x:460, y:140}, {x:350, y:60}, {x:70, y:300}, {x:560, y:300}],
+    enemies: [
+      {x:320, y:318, minX:260, maxX:380, speed:70},
+      {x:560, y:318, minX:500, maxX:620, speed:70},
+      {x:350, y:238, minX:320, maxX:380, speed:50},
+      {x:460, y:158, minX:430, maxX:490, speed:50},
+    ],
+  },
 ];
 
 // Same feel as the old hand-made version, converted from "per frame" to "per second"
@@ -166,7 +246,8 @@ const BASE_SPEED  = 192;   // was 3.2 per frame
 const BASE_JUMPS  = 2;
 const BASE_HEARTS = 3;
 
-// Upgrades offered after levels that have upgradeAfter: true.
+// Upgrades offered after every UPGRADE_EVERY levels you finish (see the update() function).
+const UPGRADE_EVERY = 5;
 // available() says whether an upgrade makes sense right now; apply() does it.
 const UPGRADES = [
   { name: 'More hearts',   desc: '+1 max heart (and fill it)',
@@ -460,8 +541,8 @@ class GameScene extends Phaser.Scene {
   }
 
   loadLevel(i) {
-    this.levelIndex = i;
-    const level = levels[i];
+    this.levelIndex = i;                    // position in this run (0 = first level played)
+    const level = levels[this.order[i]];     // the level data for that position
 
     // Remove the old level's objects, then build the new ones
     this.platforms.clear(true, true);
@@ -502,9 +583,14 @@ class GameScene extends Phaser.Scene {
   }
 
   respawn() {
-    const s = levels[this.levelIndex].start;
+    const s = levels[this.order[this.levelIndex]].start;
     // start.x / start.y is the top-left corner, so shift to the center
     this.player.body.reset(s.x + 12, s.y + 16);
+  }
+
+  // True after the 5th, 10th, ... level you finish (not after the very last one)
+  upgradeDue() {
+    return (this.levelIndex + 1) % UPGRADE_EVERY === 0;
   }
 
   showPlayAgain() {
@@ -517,6 +603,10 @@ class GameScene extends Phaser.Scene {
   }
 
   resetRun() {
+    // Level order for this run: level 1 always comes first, the rest are shuffled.
+    // this.order holds positions in the `levels` list, e.g. [0, 7, 3, 10, ...]
+    const rest = Phaser.Utils.Array.Shuffle(levels.map((l, i) => i).slice(1));
+    this.order = [0, ...rest];
     // Everything that upgrades can change goes back to its starting value
     this.score = 0;
     this.maxHearts = BASE_HEARTS;
@@ -710,9 +800,9 @@ class GameScene extends Phaser.Scene {
       if (this.levelDoneTimer === null) {
         this.levelDoneTimer = this.time.now;
         this.messageText.setText('Level complete!');
-        if (!levels[this.levelIndex].upgradeAfter && this.levelIndex + 1 < levels.length) sfx(this, 'level');
+        if (!this.upgradeDue() && this.levelIndex + 1 < levels.length) sfx(this, 'level');
       } else if (this.time.now - this.levelDoneTimer > 1000) {
-        if (levels[this.levelIndex].upgradeAfter && this.levelIndex + 1 < levels.length) {
+        if (this.upgradeDue() && this.levelIndex + 1 < levels.length) {
           this.showUpgradeMenu();   // pick an upgrade, then the next level loads
         } else if (this.levelIndex + 1 < levels.length) {
           this.loadLevel(this.levelIndex + 1);
