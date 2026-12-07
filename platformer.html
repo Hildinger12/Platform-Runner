@@ -9,7 +9,7 @@
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#1c1c1e; --fg:#eee; --sky:#1d2b44; } }
   html, body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,sans-serif; text-align:center; }
   #game { width:min(100%, 640px); margin:12px auto 0; }
-  canvas { background:var(--sky); border-radius:8px; touch-action:none; }
+  canvas { background:var(--sky); border-radius:8px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   p { margin:8px; font-size:14px; }
 </style>
 <!-- Phaser is loaded from a CDN so this page also works on GitHub Pages -->
@@ -17,7 +17,7 @@
 </head>
 <body>
 <div id="game"></div>
-<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins! Press M to mute sound.</p>
+<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins! Press M to mute sound. On a phone, use the on-screen buttons.</p>
 <script>
 // ---------------------------------------------------------------
 // Levels: each level is a list of platforms, coins and a start position.
@@ -317,7 +317,35 @@ class GameScene extends Phaser.Scene {
 
     this.soundText = this.add.text(this.scale.width - 12, this.scale.height - 8, '', { ...style, fontSize: '12px' }).setOrigin(1, 1);
 
+    this.createTouchControls();
+
     this.loadLevel(0);
+  }
+
+  // On-screen buttons for phones and tablets (add ?touch=1 to the page address to see them on a computer)
+  createTouchControls() {
+    this.touch = { left: false, right: false, jumpQueued: false };
+    const hasTouch = this.sys.game.device.input.touch || location.search.includes('touch');
+    if (!hasTouch) return;
+
+    this.input.addPointer(2);   // allow 3 fingers at once: move + jump together
+
+    const makeButton = (x, y, label, onDown, onUp) => {
+      const circle = this.add.circle(x, y, 32, 0xffffff, 0.28).setStrokeStyle(2, 0xffffff, 0.7).setDepth(20);
+      this.add.text(x, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: '26px', color: '#ffffff', fontStyle: 'bold' })
+        .setOrigin(0.5).setDepth(21);
+      circle.setInteractive();
+      circle.on('pointerdown', () => { circle.setFillStyle(0xffffff, 0.5); onDown(); });
+      const release = () => { circle.setFillStyle(0xffffff, 0.28); if (onUp) onUp(); };
+      circle.on('pointerup', release);
+      circle.on('pointerout', release);
+      circle.on('pointerupoutside', release);
+    };
+
+    const W = this.scale.width, H = this.scale.height;
+    makeButton(48,  H - 44, '\u25C0', () => { this.touch.left = true; },  () => { this.touch.left = false; });
+    makeButton(122, H - 44, '\u25B6', () => { this.touch.right = true; }, () => { this.touch.right = false; });
+    makeButton(W - 48, H - 44, '\u25B2', () => { this.touch.jumpQueued = true; });
   }
 
   loadLevel(i) {
@@ -484,8 +512,8 @@ class GameScene extends Phaser.Scene {
     }
 
     const body = this.player.body;
-    const left  = this.cursors.left.isDown  || this.keys.A.isDown;
-    const right = this.cursors.right.isDown || this.keys.D.isDown;
+    const left  = this.cursors.left.isDown  || this.keys.A.isDown || this.touch.left;
+    const right = this.cursors.right.isDown || this.keys.D.isDown || this.touch.right;
 
     // 1. Horizontal movement
     body.setVelocityX(left ? -this.speed : right ? this.speed : 0);
@@ -497,7 +525,9 @@ class GameScene extends Phaser.Scene {
     const jumpPressed =
       Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
       Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
-      Phaser.Input.Keyboard.JustDown(this.keys.W);
+      Phaser.Input.Keyboard.JustDown(this.keys.W) ||
+      this.touch.jumpQueued;
+    this.touch.jumpQueued = false;   // a tap counts once
     if (jumpPressed && this.jumpsLeft > 0 && !this.gameWon) {
       body.setVelocityY(JUMP);
       this.jumpsLeft -= 1;
@@ -549,6 +579,7 @@ new Phaser.Game({
   width: 640,
   height: 360,
   parent: 'game',
+  input: { activePointers: 3 },                     // enough for multi-touch
   transparent: true,                                // lets our CSS sky color show through
   scale: { mode: Phaser.Scale.FIT },                // shrinks to fit small screens
   physics: { default: 'arcade', arcade: { gravity: { y: GRAVITY } } },
