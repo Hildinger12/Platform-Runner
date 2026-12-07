@@ -9,6 +9,8 @@
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#1c1c1e; --fg:#eee; --sky:#1d2b44; } }
   html, body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,sans-serif; text-align:center; }
   #game { width:min(100%, 640px); margin:12px auto 0; }
+  /* When the game is full screen, fill the screen and center the picture */
+  #game:fullscreen { width:100vw; height:100vh; margin:0; display:flex; align-items:center; justify-content:center; background:#000; }
   canvas { background:var(--sky); border-radius:8px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   p { margin:8px; font-size:14px; }
 </style>
@@ -422,6 +424,30 @@ class GameScene extends Phaser.Scene {
     makeButton(48,  H - 44, '\u25C0', () => { this.touch.left = true; },  () => { this.touch.left = false; });
     makeButton(122, H - 44, '\u25B6', () => { this.touch.right = true; }, () => { this.touch.right = false; });
     makeButton(W - 48, H - 44, '\u25B2', () => { this.touch.jumpQueued = true; });
+
+    // Full screen button (top center). Only shown if this browser supports full screen.
+    // iPhones don't allow it for web pages; iPads and Android phones do.
+    if (this.scale.fullscreen && this.scale.fullscreen.available) {
+      const cx = W / 2, cy = 22;
+      const btn = this.add.rectangle(cx, cy, 40, 30, 0xffffff, 0.28).setStrokeStyle(2, 0xffffff, 0.7).setDepth(20);
+      const icon = this.add.graphics().setDepth(21);
+      icon.lineStyle(2, 0xffffff, 1);
+      const r = 9, k = 5;   // size of the icon and of each corner mark
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {   // draw the four corner marks
+        icon.beginPath();
+        icon.moveTo(cx + sx * r, cy + sy * (r - k));
+        icon.lineTo(cx + sx * r, cy + sy * r);
+        icon.lineTo(cx + sx * (r - k), cy + sy * r);
+        icon.strokePath();
+      }
+      btn.setInteractive();
+      // Browsers only allow full screen right after a tap, so we use pointerup (the finger lifting)
+      btn.on('pointerup', () => {
+        if (this.scale.isFullscreen) this.scale.stopFullscreen();
+        else this.scale.startFullscreen();
+      });
+      this.touchObjs.push(btn, icon);
+    }
   }
 
   // Called every frame: show the buttons only while a finger (not a keyboard) is in use
@@ -710,7 +736,8 @@ new Phaser.Game({
   loader: { imageLoadType: 'HTMLImageElement' },   // lets pictures load even when the page is opened as a plain file
   input: { activePointers: 3 },                     // enough for multi-touch
   transparent: true,                                // lets our CSS sky color show through
-  scale: { mode: Phaser.Scale.FIT },                // shrinks to fit small screens
+  // FIT shrinks the game to fit small screens; fullscreenTarget is the id of the <div> that goes full screen
+  scale: { mode: Phaser.Scale.FIT, fullscreenTarget: 'game' },
   physics: { default: 'arcade', arcade: { gravity: { y: GRAVITY } } },
   scene: [MenuScene, GameScene],   // starts on the menu
 });
