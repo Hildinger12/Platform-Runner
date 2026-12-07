@@ -8,3 +8,7 @@
 - **Phaser** - the open source game framework (MIT license), loaded from a CDN. https://phaser.io
 - **Sound effects** - generated in code with the browser's Web Audio, so there are no sound files.
 - **Slime enemy sprites** - original pixel art drawn with code (`tools/make_slime.py`), made for this game. No outside art was used.
+
+## Door and key
+- Door sprite sheet (`assets/door/door.png`): original pixel art drawn with code by `tools/make_door.py`.
+- Key (`assets/pickups/32px/key-32px_strip8.png`): from the SpritePilot Pickups Pack (CC0), see above.

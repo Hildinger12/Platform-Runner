@@ -299,6 +299,10 @@ const BASE_HEARTS = 3;
 // Upgrades offered after every UPGRADE_EVERY levels you finish (see the update() function).
 const UPGRADE_EVERY = 5;
 
+// Chapters. Every run has a locked door at the end of the 3rd level you play, and another at the end
+// of the last slime level (just before the moving platforms start). The door's spot is random each time.
+const CHAPTER_NAMES = ['Getting Started', 'Slime Trouble', 'The Long Climb'];
+
 // Bonus pickups. Each run, every pickup below is placed in a RANDOM level (after level 1),
 // at a random spot on a random platform. Change the numbers to get more or fewer of them.
 const SLIME_LOOKS = ['purple', 'green', 'red'];   // enemies get a random one of these
@@ -493,6 +497,10 @@ class MenuScene extends Phaser.Scene {
       this.load.spritesheet('slime-' + look, 'assets/enemies/slime-' + look + '.png', { frameWidth: 32, frameHeight: 32 });
     }
 
+    // Door (4 frames: locked, then opening; original art from tools/make_door.py) and key (8 frames)
+    this.load.spritesheet('door', 'assets/door/door.png', { frameWidth: 32, frameHeight: 48 });
+    this.load.spritesheet('key', 'assets/pickups/32px/key-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
+
     // Moving platform: 8 animated frames, each 32 x 8 pixels
     this.load.spritesheet('mover', 'assets/pixel-adventure/platforms/brown-on.png', { frameWidth: 32, frameHeight: 8 });
 
@@ -566,6 +574,14 @@ class MenuScene extends Phaser.Scene {
       }
     }
 
+    for (const k of ['door', 'key']) if (this.textures.exists(k)) this.textures.get(k).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    if (this.textures.exists('key') && !this.anims.exists('key-anim')) {
+      this.anims.create({ key: 'key-anim', frames: this.anims.generateFrameNumbers('key', { start: 0, end: 7 }), frameRate: 10, repeat: -1 });
+    }
+    if (this.textures.exists('door') && !this.anims.exists('door-open')) {
+      this.anims.create({ key: 'door-open', frames: this.anims.generateFrameNumbers('door', { start: 0, end: 3 }), frameRate: 8, repeat: 0 });
+    }
+
     const W = this.scale.width, H = this.scale.height;
     const color = getComputedStyle(document.body).color;
     const font = { fontFamily: 'system-ui, sans-serif', color };
@@ -619,6 +635,10 @@ class GameScene extends Phaser.Scene {
     this.pickups = this.physics.add.staticGroup();   // gems, stars and potions
     this.movers = this.physics.add.group({ allowGravity: false, immovable: true });   // moving platforms
     this.pendingHit = false;   // set when an enemy touches us; handled safely in update()
+    this.doors = this.physics.add.staticGroup();       // the chapter door (0 or 1 of them)
+    this.keyItems = this.physics.add.staticGroup();    // the key (0 or 1 of them)
+    this.hasDoor = false; this.hasKey = false; this.keySpawned = false; this.exiting = false;
+    this.continueFn = null;
 
     // The player is the Pink Man sprite (or a red rectangle if the pictures didn't load)
     this.hasSprite = this.textures.exists('pink-idle');
@@ -642,6 +662,8 @@ class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.coins, this.collectCoin, null, this);
     this.physics.add.overlap(this.player, this.enemies, this.touchEnemy, null, this);
     this.physics.add.overlap(this.player, this.pickups, this.collectPickup, null, this);
+    this.physics.add.overlap(this.player, this.keyItems, this.collectKey, null, this);
+    this.physics.add.overlap(this.player, this.doors, this.enterDoor, null, this);
 
     // Keyboard
     this.cursors = this.input.keyboard.createCursorKeys();
@@ -798,6 +820,9 @@ class GameScene extends Phaser.Scene {
     this.pickups.clear(true, true);
     this.movers.clear(true, true);
     this.enemies.clear(true, true);
+    this.doors.clear(true, true);
+    this.keyItems.clear(true, true);
+    this.hasDoor = false; this.hasKey = false; this.keySpawned = false; this.exiting = false;
     this.pendingHit = false;
 
     for (const p of level.platforms) {
@@ -856,10 +881,11 @@ class GameScene extends Phaser.Scene {
     }
 
     this.spawnPickups(level);
+    if (this.doorRequired()) this.placeDoor(level);
 
     this.respawn();
     this.levelDoneTimer = null;
-    this.messageText.setText('');
+    this.messageText.setText(this.hasDoor ? 'Collect the coins, then find the key!' : '');
     this.updateHud();
   }
 
@@ -867,6 +893,107 @@ class GameScene extends Phaser.Scene {
     const s = levels[this.order[this.levelIndex]].start;
     // start.x / start.y is the top-left corner, so shift to the center
     this.player.body.reset(s.x + 12, s.y + 16);
+  }
+
+  // The level positions (counting from 1) that end a chapter: the 3rd level, and the last slime level.
+  chapterEnds() {
+    const firstMover = this.order.findIndex(i => levels[i].movers && levels[i].movers.length);
+    return firstMover > 3 ? [3, firstMover] : [3];
+  }
+
+  doorRequired() {
+    return this.chapterEnds().includes(this.levelIndex + 1);
+  }
+
+  // Put the locked door on a RANDOM platform (not the starting one), away from coins
+  placeDoor(level) {
+    const start = level.start;
+    let best = null;
+    for (let tries = 0; tries < 80; tries++) {
+      const plat = Phaser.Utils.Array.GetRandom(level.platforms);
+      if (plat.w < 60) continue;
+      const x = Phaser.Math.Between(plat.x + 24, plat.x + plat.w - 24);
+      const y = plat.y - 24;   // the door is 48 tall; its bottom sits on the platform
+      let score = Math.min(...level.coins.map(c => Phaser.Math.Distance.Between(x, y, c.x, c.y)), 999)
+                + Math.min(Phaser.Math.Distance.Between(x, y, start.x, start.y), 200) * 0.5;
+      if (!best || score > best.score) best = { x, y, score };
+      if (score > 200) break;   // good enough: far from coins and the start
+    }
+    if (!best) { const p = level.platforms[0]; best = { x: p.x + p.w / 2, y: p.y - 24 }; }
+    let door;
+    if (this.textures.exists('door')) door = this.add.sprite(best.x, best.y, 'door', 0);
+    else door = this.add.rectangle(best.x, best.y, 32, 48, 0x8b5a2b);
+    door.setDepth(1);
+    this.doors.add(door);
+    door.body.setSize(20, 44);
+    this.hasDoor = true;
+  }
+
+  // All coins taken: the key appears where the last coin was
+  spawnKey() {
+    this.keySpawned = true;
+    const pos = this.lastCoin || { x: 320, y: 180 };
+    let key;
+    if (this.textures.exists('key')) key = this.add.sprite(pos.x, pos.y, 'key').play('key-anim');
+    else key = this.add.circle(pos.x, pos.y, 8, 0xffd54a);
+    key.setDepth(2);
+    this.keyItems.add(key);
+    key.body.setSize(20, 20);
+    this.messageText.setText('Grab the key!');
+    sfx(this, 'pick');
+  }
+
+  collectKey(player, key) {
+    key.destroy();
+    this.hasKey = true;
+    sfx(this, 'level');
+    this.messageText.setText('Door unlocked! Go through it.');
+    const door = this.doors.getChildren()[0];
+    if (door && door.anims) door.play('door-open');
+  }
+
+  enterDoor() {
+    if (!this.hasKey || this.exiting) return;
+    this.exiting = true;
+    this.exitLevel();
+  }
+
+  // Level finished (by door or by coins): upgrade menu if due, then the chapter screen if due, then next level
+  exitLevel() {
+    if (this.levelIndex + 1 >= levels.length) return;
+    if (this.upgradeDue()) this.showUpgradeMenu();
+    else this.advance();
+  }
+
+  advance() {
+    const n = this.levelIndex + 1;
+    if (this.chapterEnds().includes(n)) this.showChapterScreen(n);
+    else this.loadLevel(this.levelIndex + 1);
+  }
+
+  showChapterScreen(n) {
+    const chapter = this.chapterEnds().indexOf(n) + 1;   // 1 or 2
+    const W = this.scale.width, H = this.scale.height;
+    const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff', align: 'center' };
+    const objs = [];
+    objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x101826, 0.92).setDepth(30));
+    objs.push(this.add.text(W / 2, 90, 'Chapter ' + chapter + ' complete!', { ...font, fontSize: '34px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
+    objs.push(this.add.text(W / 2, 170, 'Chapter ' + (chapter + 1), { ...font, fontSize: '22px', color: '#ffd54a' }).setOrigin(0.5).setDepth(31));
+    objs.push(this.add.text(W / 2, 205, CHAPTER_NAMES[chapter] || '', { ...font, fontSize: '30px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
+    objs.push(this.add.text(W / 2, 290, (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to continue', { ...font, fontSize: '16px' }).setOrigin(0.5).setDepth(31));
+    this.menuOpen = true;
+    this.physics.pause();
+    sfx(this, 'win');
+    const go = () => {
+      if (!this.continueFn) return;
+      this.continueFn = null;
+      objs.forEach(o => o.destroy());
+      this.menuOpen = false;
+      this.physics.resume();
+      this.loadLevel(this.levelIndex + 1);
+    };
+    this.continueFn = go;
+    this.time.delayedCall(400, () => objs[0].setInteractive().on('pointerdown', go));   // short delay so a stray tap doesn't skip it
   }
 
   // True after the 5th, 10th, ... level you finish (not after the very last one)
@@ -946,7 +1073,7 @@ class GameScene extends Phaser.Scene {
     this.menuObjs = [];
     this.menuOpen = false;
     this.physics.resume();
-    this.loadLevel(this.levelIndex + 1);
+    this.advance();
   }
 
   loseHeart() {
@@ -1058,6 +1185,7 @@ class GameScene extends Phaser.Scene {
   }
 
   collectCoin(player, coin) {
+    this.lastCoin = { x: coin.x, y: coin.y };
     coin.destroy();
     this.score += 1;
     if (this.score > bestScore) { bestScore = this.score; saveBest(); }   // new personal best
@@ -1110,6 +1238,10 @@ class GameScene extends Phaser.Scene {
     }
 
     // While the upgrade menu is open, only listen for the 1/2/3 keys
+    if (this.menuOpen && this.continueFn) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.ENTER) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) this.continueFn();
+      return;
+    }
     if (this.menuOpen) {
       const keyList = [this.keys.ONE, this.keys.TWO, this.keys.THREE];
       keyList.forEach((k, i) => {
@@ -1209,7 +1341,9 @@ class GameScene extends Phaser.Scene {
     if (this.player.y > this.scale.height + 40 && !this.gameWon) this.loseHeart();
 
     // 5. All coins collected? Wait about a second, then load the next level (or win)
-    if (!this.gameWon && this.coins.countActive(true) === 0) {
+    if (!this.gameWon && this.hasDoor && this.coins.countActive(true) === 0) {
+      if (!this.keySpawned) this.spawnKey();   // the door levels end at the door, not after the coins
+    } else if (!this.gameWon && this.coins.countActive(true) === 0) {
       if (this.levelDoneTimer === null) {
         this.levelDoneTimer = this.time.now;
         this.messageText.setText('Level complete!');
@@ -1218,7 +1352,7 @@ class GameScene extends Phaser.Scene {
         if (this.upgradeDue() && this.levelIndex + 1 < levels.length) {
           this.showUpgradeMenu();   // pick an upgrade, then the next level loads
         } else if (this.levelIndex + 1 < levels.length) {
-          this.loadLevel(this.levelIndex + 1);
+          this.advance();
         } else {
           this.gameWon = true;
           sfx(this, 'win');
