@@ -23,8 +23,8 @@ THEMES = {
   'swamp':  dict(sky=('#2a1f4d', '#7a4f8f'), far='#4a3566', near='#35264f', cloud='#8f6bb0',
                  top='#4fae8a', top_dark='#2f7f6a', top_lt='#7fe0b0', soil='#4b3a5e', soil_dark='#33283f', soil_lt='#66527c', stone='#6f6385',
                  deco=('mushroom', 'reed', 'rock', 'flower_p')),
-  'sky':    dict(sky=('#ff9966', '#ffe3a8'), far='#e8a0a0', near='#c77f9a', cloud='#fff4e0',
-                 top='#f3e2a0', top_dark='#cfae5a', top_lt='#fff6c8', soil='#b9a4c8', soil_dark='#8f7aa8', soil_lt='#d6c6e2', stone='#a898b8',
+  'sky':    dict(sky=('#ff9966', '#ffe3a8'), far='#e8a0a0', near='#c77f9a', cloud='#ffffff',
+                 top='#f0b84a', top_dark='#b9781f', top_lt='#ffe08a', soil='#6b4a8a', soil_dark='#4a3066', soil_lt='#8a66aa', stone='#a898b8',
                  deco=('crystal', 'post', 'tuft', 'star')),
 }
 
@@ -61,13 +61,9 @@ def background(name, t):
     if name == 'sky':
         d.ellipse([120, 60, 200, 140], fill=(255, 250, 215, 255))          # low sun
     for i in range(4):
-        cloud(d, rnd.randrange(10, W - 20), rnd.randrange(14, 80), hexc(t['cloud']) if name != 'swamp' else hexc(t['cloud'])[:3] + (110,), 1)
+        cloud(d, rnd.randrange(10, W - 20), rnd.randrange(14, 80), hexc(t['cloud'])[:3] + ((110,) if name == 'swamp' else (120,) if name == 'sky' else (255,)), 1)
     hills(d, W, H, 118, 16, hexc(t['far']), name + 'a')
     hills(d, W, H, 142, 14, hexc(t['near']), name + 'b')
-    if name == 'sky':                                      # a few floating islands in the distance
-        for x, y in [(30, 70), (240, 100)]:
-            d.rectangle([x, y, x + 40, y + 5], fill=hexc(t['top']))
-            d.polygon([(x, y + 5), (x + 40, y + 5), (x + 20, y + 20)], fill=hexc(t['soil']))
     img.resize((W * 2, H * 2), Image.NEAREST).save(f'{OUT}/{name}-bg.png')
 
 def float_tile(t):
