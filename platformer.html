@@ -781,6 +781,7 @@ class GameScene extends Phaser.Scene {
     this.levelIndex = 0;
     this.resetRun();
     this.gameWon = false;
+    this.winInputAt = 0;   // after beating the boss, Enter/Space only restarts after this time
     this.menuOpen = false;
     this.levelDoneTimer = null;
 
@@ -1548,6 +1549,12 @@ class GameScene extends Phaser.Scene {
     this.time.delayedCall(700, () => sfx(this, 'level'));
     const isNewBest = bestScore > this.startBest;
     this.messageText.setText('You saved the princess! Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'));
+    this.winInputAt = this.time.now + 2500;   // so jumping (Space) doesn't restart the game before you see the message
+    const W = this.scale.width;
+    this.time.delayedCall(1000, () => {
+      this.add.text(W / 2, 70, 'You saved the princess!', { fontFamily: 'system-ui, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#ffd54a', stroke: '#000000', strokeThickness: 5 }).setOrigin(0.5).setDepth(30);
+      this.add.text(W / 2, 105, 'Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'), { fontFamily: 'system-ui, sans-serif', fontSize: '20px', fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5).setDepth(30);
+    });
     this.time.delayedCall(1600, () => this.showPlayAgain());
   }
 
@@ -1654,7 +1661,7 @@ class GameScene extends Phaser.Scene {
     if (this.soundText.text !== soundLabel) this.soundText.setText(soundLabel);
 
     // After winning, Enter or Space plays again
-    if (this.gameWon) {
+    if (this.gameWon && this.time.now >= this.winInputAt) {
       if (Phaser.Input.Keyboard.JustDown(this.keys.ENTER) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) {
         this.scene.restart();
         return;
