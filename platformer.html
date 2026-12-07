@@ -1527,7 +1527,7 @@ class GameScene extends Phaser.Scene {
   // A small slime joins the fight
   spawnMinion() {
     const left = Math.random() < 0.5;
-    const e = { x: left ? 100 : 540, minX: left ? 60 : 500, maxX: left ? 220 : 600, speed: 60 };
+    const e = { x: left ? 100 : 540, minX: 20, maxX: 620, speed: left ? 60 : -60 };   // helpers patrol the whole floor
     const look = Phaser.Utils.Array.GetRandom(SLIME_LOOKS);
     const slime = this.add.sprite(e.x, 330 - 16, 'slime-' + look).play('slime-' + look + '-walk');
     slime.look = look;
@@ -1535,7 +1535,7 @@ class GameScene extends Phaser.Scene {
     slime.body.setSize(26, 20); slime.body.setOffset(3, 12);
     slime.body.setAllowGravity(false); slime.body.setImmovable(true);
     slime.body.setVelocityX(e.speed);
-    slime.patrol = e;
+    slime.patrol = { minX: e.minX, maxX: e.maxX, speed: 60 };
   }
 
   // One firework: a ring of little sparks flies out, falls a bit and fades
