@@ -67,6 +67,7 @@ const GRAVITY   = 2160;   // was 0.6 per frame
 const SPEED     = 192;    // was 3.2 per frame
 const JUMP      = -690;   // was -11.5 per frame
 const MAX_JUMPS = 2;
+const MAX_HEARTS = 3;
 
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -74,6 +75,7 @@ class GameScene extends Phaser.Scene {
   create() {
     this.levelIndex = 0;
     this.score = 0;
+    this.hearts = MAX_HEARTS;
     this.jumpsLeft = MAX_JUMPS;
     this.gameWon = false;
     this.levelDoneTimer = null;
@@ -104,6 +106,8 @@ class GameScene extends Phaser.Scene {
     this.scoreText = this.add.text(12, 8, '', style);
     this.levelText = this.add.text(12, 30, '', style);
     this.messageText = this.add.text(12, 52, '', style);
+    // Hearts sit in the top-right corner (origin 1,0 means "anchor at the text's top-right")
+    this.heartsText = this.add.text(this.scale.width - 12, 8, '', { ...style, fontSize: '22px', color: '#e0245e' }).setOrigin(1, 0);
 
     this.loadLevel(0);
   }
@@ -138,6 +142,21 @@ class GameScene extends Phaser.Scene {
     this.player.body.reset(s.x + 12, s.y + 16);
   }
 
+  loseHeart() {
+    this.hearts -= 1;
+    if (this.hearts <= 0) {
+      // Game over: reset everything and go back to level one
+      this.hearts = MAX_HEARTS;
+      this.score = 0;
+      this.loadLevel(0);
+      this.messageText.setText('Out of hearts! Back to level 1.');
+      this.time.delayedCall(2000, () => { if (!this.gameWon) this.messageText.setText(''); });
+    } else {
+      this.respawn();
+      this.updateHud();
+    }
+  }
+
   collectCoin(player, coin) {
     coin.destroy();
     this.score += 1;
@@ -147,6 +166,8 @@ class GameScene extends Phaser.Scene {
   updateHud() {
     this.scoreText.setText('Score: ' + this.score);
     this.levelText.setText('Level ' + (this.levelIndex + 1) + ' / ' + levels.length);
+    // Full hearts for the ones we have, empty hearts for the ones we lost
+    this.heartsText.setText('\u2665'.repeat(this.hearts) + '\u2661'.repeat(MAX_HEARTS - this.hearts));
   }
 
   update() {
@@ -170,8 +191,8 @@ class GameScene extends Phaser.Scene {
       this.jumpsLeft -= 1;
     }
 
-    // 4. Fell off the bottom? Back to the start of the level
-    if (this.player.y > this.scale.height + 40) this.respawn();
+    // 4. Fell off the bottom? Lose a heart. No hearts left? Start over from level one.
+    if (this.player.y > this.scale.height + 40 && !this.gameWon) this.loseHeart();
 
     // 5. All coins collected? Wait about a second, then load the next level (or win)
     if (!this.gameWon && this.coins.countActive(true) === 0) {
