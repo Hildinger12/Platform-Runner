@@ -19,7 +19,7 @@
 </head>
 <body>
 <div id="game"></div>
-<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins! Press M to mute sound. On a phone, use the on-screen buttons.</p>
+<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins! Press P or Esc to pause, M to mute. On a phone, use the on-screen buttons.</p>
 <script>
 // ---------------------------------------------------------------
 // Levels: each level is a list of platforms, coins and a start position.
@@ -337,6 +337,86 @@ function sfx(scene, name) {
 }
 
 // ---------------------------------------------------------------
+// Background music: a short original tune, played note by note with Web Audio
+// (no music files needed). It loops forever. The chords are A minor, F, C, G.
+// Numbers are MIDI note numbers (69 = the note A above middle C); null = a rest.
+// ---------------------------------------------------------------
+const MUSIC = {
+  stepSeconds: 0.125,   // each step is one 16th note at 120 beats per minute
+  lead: [
+    76,null,72,null, 69,null,72,null, 76,null,79,null, 76,72,69,null,     // bar 1: A minor
+    77,null,72,null, 69,null,72,null, 77,null,81,null, 77,72,69,null,     // bar 2: F
+    76,null,72,null, 67,null,72,null, 76,null,79,null, 76,72,67,null,     // bar 3: C
+    74,null,71,null, 67,null,71,null, 74,null,79,null, 74,71,67,71,       // bar 4: G
+  ],
+  bassRoots: [45, 41, 48, 43],   // one bass note per bar: A, F, C, G (low)
+};
+
+const Music = {
+  ctx: null, gain: null, timer: null, step: 0, nextTime: 0, started: false,
+
+  midiToHz: m => 440 * Math.pow(2, (m - 69) / 12),
+
+  // Start the loop (call this from a tap or key press, because browsers block sound until then)
+  start(scene) {
+    const ctx = scene.sound && scene.sound.context;
+    if (!ctx || this.started) return;
+    try {
+      this.ctx = ctx;
+      if (ctx.state === 'suspended') ctx.resume();
+      this.gain = ctx.createGain();
+      this.gain.gain.value = muted ? 0 : 1;
+      this.gain.connect(ctx.destination);
+      this.step = 0;
+      this.nextTime = ctx.currentTime + 0.1;
+      // Every 50 ms, schedule any notes that are coming up in the next 0.3 seconds
+      this.timer = setInterval(() => this.schedule(), 50);
+      this.started = true;
+    } catch (e) { /* music is optional */ }
+  },
+
+  schedule() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    if (this.nextTime < ctx.currentTime) this.nextTime = ctx.currentTime + 0.05;   // we fell behind: catch up
+    while (this.nextTime < ctx.currentTime + 0.3) {
+      const i = this.step % MUSIC.lead.length;
+      const note = MUSIC.lead[i];
+      if (note !== null) this.note(note, this.nextTime, MUSIC.stepSeconds * 0.9, 'square', 0.035);
+      const bar = Math.floor(i / 16), beat = i % 16;
+      const root = MUSIC.bassRoots[bar];
+      if (beat % 4 === 0) this.note(root, this.nextTime, MUSIC.stepSeconds * 3, 'triangle', 0.09);
+      if (beat === 6 || beat === 14) this.note(root + 12, this.nextTime, MUSIC.stepSeconds * 1.5, 'triangle', 0.05);
+      this.nextTime += MUSIC.stepSeconds;
+      this.step += 1;
+    }
+  },
+
+  note(midi, when, length, type, volume) {
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = this.midiToHz(midi);
+    g.gain.setValueAtTime(volume, when);
+    g.gain.exponentialRampToValueAtTime(0.001, when + length);   // fade out each note
+    osc.connect(g);
+    g.connect(this.gain);
+    osc.start(when);
+    osc.stop(when + length + 0.02);
+  },
+
+  // Call every frame: follows the mute setting, and gets quieter while the game is paused
+  sync(quiet) {
+    if (!this.gain) return;
+    const target = muted ? 0 : (quiet ? 0.35 : 1);
+    if (this.lastTarget !== target) {
+      this.lastTarget = target;
+      this.gain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
+    }
+  },
+};
+
+// ---------------------------------------------------------------
 // Start screen
 // ---------------------------------------------------------------
 class MenuScene extends Phaser.Scene {
@@ -431,10 +511,12 @@ class MenuScene extends Phaser.Scene {
     if (this.starting) return;
     this.starting = true;
     sfx(this, 'start');
+    Music.start(this);   // this tap/key press is what lets the browser play sound
     this.scene.start('game');
   }
 
   update() {
+    Music.sync(false);
     if (Phaser.Input.Keyboard.JustDown(this.keys.ENTER) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) this.startGame();
   }
 }
@@ -483,7 +565,7 @@ class GameScene extends Phaser.Scene {
 
     // Keyboard
     this.cursors = this.input.keyboard.createCursorKeys();
-    this.keys = this.input.keyboard.addKeys('W,A,D,SPACE,ONE,TWO,THREE,ENTER');
+    this.keys = this.input.keyboard.addKeys('W,A,D,SPACE,ONE,TWO,THREE,ENTER,P,ESC');
     this.startBest = bestScore;   // to tell if this run beats the saved best
 
     // On-screen text
@@ -502,6 +584,9 @@ class GameScene extends Phaser.Scene {
     this.soundText = this.add.text(this.scale.width - 12, this.scale.height - 8, '', { ...style, fontSize: '12px' }).setOrigin(1, 1);
 
     this.createTouchControls();
+    this.createPauseButton();
+    this.paused = false;
+    this.pauseObjs = [];
 
     this.loadLevel(0);
   }
@@ -535,7 +620,7 @@ class GameScene extends Phaser.Scene {
     // Full screen button (top center). Only shown if this browser supports full screen.
     // iPhones don't allow it for web pages; iPads and Android phones do.
     if (this.scale.fullscreen && this.scale.fullscreen.available) {
-      const cx = W / 2, cy = 22;
+      const cx = W / 2 - 46, cy = 22;
       const btn = this.add.rectangle(cx, cy, 40, 30, 0xffffff, 0.28).setStrokeStyle(2, 0xffffff, 0.7).setDepth(20);
       const icon = this.add.graphics().setDepth(21);
       icon.lineStyle(2, 0xffffff, 1);
@@ -554,6 +639,63 @@ class GameScene extends Phaser.Scene {
         else this.scale.startFullscreen();
       });
       this.touchObjs.push(btn, icon);
+    }
+  }
+
+  // A small pause button (two bars) at the top center
+  createPauseButton() {
+    const cx = this.scale.width / 2, cy = 22;
+    const btn = this.add.rectangle(cx, cy, 40, 30, 0xffffff, 0.28).setStrokeStyle(2, 0xffffff, 0.7).setDepth(20);
+    this.add.rectangle(cx - 5, cy, 5, 16, 0xffffff).setDepth(21);
+    this.add.rectangle(cx + 5, cy, 5, 16, 0xffffff).setDepth(21);
+    btn.setInteractive({ useHandCursor: true });
+    btn.on('pointerup', () => { if (!this.paused && !this.menuOpen && !this.gameWon) this.openPause(); });
+  }
+
+  openPause() {
+    this.paused = true;
+    this.pauseStartedAt = this.time.now;
+    this.physics.pause();
+    this.anims.pauseAll();
+    this.tweens.pauseAll();
+    this.time.paused = true;
+
+    const W = this.scale.width, H = this.scale.height;
+    const objs = this.pauseObjs = [];
+    const overlay = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.75).setDepth(30);
+    overlay.setInteractive();   // soaks up taps so they don't reach the game underneath
+    objs.push(overlay);
+    objs.push(this.add.text(W / 2, 60, 'Paused', { fontFamily: 'system-ui, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5).setDepth(31));
+
+    const makeButton = (y, label, onClick) => {
+      const box = this.add.rectangle(W / 2, y, 240, 44, 0x2b2b3a).setStrokeStyle(2, 0xffffff).setDepth(31);
+      box.setInteractive({ useHandCursor: true });
+      box.on('pointerup', onClick);
+      const text = this.add.text(W / 2, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: '20px', color: '#ffffff' }).setOrigin(0.5).setDepth(32);
+      objs.push(box, text);
+      return text;
+    };
+    makeButton(125, 'Resume', () => this.closePause());
+    this.soundButtonText = makeButton(181, '', () => { muted = !muted; });   // label is kept up to date in update()
+    makeButton(237, 'Restart run', () => { this.closePause(); this.scene.restart(); });
+    makeButton(293, 'Main menu', () => { this.closePause(); this.scene.start('menu'); });
+  }
+
+  closePause() {
+    if (!this.paused) return;
+    this.paused = false;
+    this.pauseObjs.forEach(o => o.destroy());
+    this.pauseObjs = [];
+    this.physics.resume();
+    this.anims.resumeAll();
+    this.tweens.resumeAll();
+    this.time.paused = false;
+    // Our own timers use the clock, so push them forward by the time we spent paused
+    const lost = this.time.now - this.pauseStartedAt;
+    if (lost > 0) {
+      if (this.invincibleUntil > 0) this.invincibleUntil += lost;
+      if (this.levelDoneTimer !== null) this.levelDoneTimer += lost;
+      this.doubleJumpUntil += lost;
     }
   }
 
@@ -816,6 +958,18 @@ class GameScene extends Phaser.Scene {
 
   update() {
     this.syncTouchButtons();
+
+    // P or Esc opens and closes the pause menu (not while choosing an upgrade or after winning)
+    const pausePressed = Phaser.Input.Keyboard.JustDown(this.keys.P) || Phaser.Input.Keyboard.JustDown(this.keys.ESC);
+    if (pausePressed && !this.menuOpen && !this.gameWon) {
+      if (this.paused) this.closePause(); else this.openPause();
+    }
+    Music.sync(this.paused || this.menuOpen);   // music is quieter while paused or choosing an upgrade
+    if (this.paused) {
+      // Keep the Sound button's label up to date (the M key can change it too)
+      this.soundButtonText.setText(muted ? 'Sound: Off' : 'Sound: On');
+      return;
+    }
 
     // While the upgrade menu is open, only listen for the 1/2/3 keys
     if (this.menuOpen) {
