@@ -24,7 +24,7 @@
 </head>
 <body>
 <div id="game"></div>
-<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins, stomp slimes, and find the key to open the chapter doors. Save the princess from the Slime King! Press P or Esc to pause, M to mute. On a phone, use the on-screen buttons.</p>
+<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins, stomp slimes, and find the key to open the chapter doors. Save the princess from the Slime King! Press P or Esc to pause, M for music on/off, N for sound effects on/off. On a phone, use the on-screen buttons.</p>
 <script>
 // ---------------------------------------------------------------
 // Levels: each level is a list of platforms, coins and a start position.
@@ -476,8 +476,12 @@ function saveBest() {
 // Each effect is a list of short notes: f = pitch (Hz), to = pitch to slide to,
 // t = start delay (seconds), d = length (seconds), v = volume.
 // ---------------------------------------------------------------
-let muted = false;
-addEventListener('keydown', e => { if (e.code === 'KeyM') muted = !muted; });
+// Music and sound effects can be switched off separately: M = music, N = sound effects
+let musicMuted = false, sfxMuted = false;
+addEventListener('keydown', e => {
+  if (e.code === 'KeyM') musicMuted = !musicMuted;
+  if (e.code === 'KeyN') sfxMuted = !sfxMuted;
+});
 
 // ---------------------------------------------------------------
 // Touch detection: show the on-screen buttons on phones, or as soon as a finger
@@ -506,7 +510,7 @@ const SFX = {
 
 function sfx(scene, name) {
   const ctx = scene.sound && scene.sound.context;   // Phaser's audio context
-  if (muted || !ctx) return;
+  if (sfxMuted || !ctx) return;
   try {
     if (ctx.state === 'suspended') ctx.resume();
     const now = ctx.currentTime;
@@ -613,7 +617,7 @@ const Music = {
       this.ctx = ctx;
       if (ctx.state === 'suspended') ctx.resume();
       this.gain = ctx.createGain();
-      this.gain.gain.value = muted ? 0 : 1;
+      this.gain.gain.value = musicMuted ? 0 : 1;
       this.gain.connect(ctx.destination);
       this.step = 0;
       this.nextTime = ctx.currentTime + 0.1;
@@ -657,7 +661,7 @@ const Music = {
   // Call every frame: follows the mute setting, and gets quieter while the game is paused
   sync(quiet) {
     if (!this.gain) return;
-    const target = muted ? 0 : (quiet ? 0.35 : 1);
+    const target = musicMuted ? 0 : (quiet ? 0.35 : 1);
     if (this.lastTarget !== target) {
       this.lastTarget = target;
       this.gain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
@@ -1081,10 +1085,11 @@ class GameScene extends Phaser.Scene {
       objs.push(box, text);
       return text;
     };
-    makeButton(120, 'Resume', () => this.closePause());
-    this.soundButtonText = makeButton(176, '', () => { muted = !muted; });   // label is kept up to date in update()
-    makeButton(232, 'Restart run', () => { this.closePause(); this.scene.restart(); });
-    makeButton(288, 'Main menu', () => { this.closePause(); this.scene.start('menu'); });
+    makeButton(104, 'Resume', () => this.closePause());
+    this.musicButtonText = makeButton(152, '', () => { musicMuted = !musicMuted; });   // labels are kept up to date in update()
+    this.soundButtonText = makeButton(200, '', () => { sfxMuted = !sfxMuted; });
+    makeButton(248, 'Restart run', () => { this.closePause(); this.scene.restart(); });
+    makeButton(296, 'Main menu', () => { this.closePause(); this.scene.start('menu'); });
   }
 
   closePause() {
@@ -1870,7 +1875,8 @@ class GameScene extends Phaser.Scene {
     Music.sync(this.paused || this.menuOpen);   // music is quieter while paused or choosing an upgrade
     if (this.paused) {
       // Keep the Sound button's label up to date (the M key can change it too)
-      this.soundButtonText.setText(muted ? 'Sound: Off' : 'Sound: On');
+      this.musicButtonText.setText(musicMuted ? 'Music: Off' : 'Music: On');
+      this.soundButtonText.setText(sfxMuted ? 'Sound: Off' : 'Sound: On');
       return;
     }
 
@@ -1888,7 +1894,7 @@ class GameScene extends Phaser.Scene {
     }
 
     // Show whether sound is on
-    const soundLabel = muted ? 'Sound off (M)' : 'Sound on (M)';
+    const soundLabel = 'Music ' + (musicMuted ? 'off' : 'on') + ' (M)   Sound ' + (sfxMuted ? 'off' : 'on') + ' (N)';
     if (this.soundText.text !== soundLabel) this.soundText.setText(soundLabel);
 
     // After winning, Enter or Space plays again

@@ -5,7 +5,7 @@ A pixel-art platformer made with [Phaser](https://phaser.io). The Slime King has
 ## How to play
 - **Move:** arrow keys or A / D
 - **Jump:** Space, W or Up (press again in mid-air for a double jump)
-- **Pause:** P or Esc, **Mute:** M
+- **Pause:** P or Esc, **Music on/off:** M, **Sound effects on/off:** N
 - On a phone or tablet, use the on-screen buttons.
 
 ## The game
