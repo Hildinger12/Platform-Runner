@@ -690,7 +690,9 @@ class GameScene extends Phaser.Scene {
     this.paused = false;
     this.pauseObjs = [];
 
-    this.loadLevel(0);
+    // TEMPORARY test shortcut: add ?level=12 to the page address to start on the 12th level of a run
+    const jump = parseInt(new URLSearchParams(location.search).get('level'), 10);
+    this.loadLevel(jump >= 1 && jump <= levels.length ? jump - 1 : 0);
   }
 
   // On-screen buttons for phones and tablets (add ?touch=1 to the page address to see them on a computer)
