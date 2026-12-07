@@ -492,6 +492,7 @@ const SFX = {
   gem:    [{ f: 1047, d: 0.06, type: 'square', v: 0.06 }, { f: 1319, t: 0.06, d: 0.06, type: 'square', v: 0.06 }, { f: 1568, t: 0.12, d: 0.06, type: 'square', v: 0.06 }, { f: 2093, t: 0.18, d: 0.18, type: 'square', v: 0.06 }],
   star:   [{ f: 392, d: 0.08, v: 0.08 }, { f: 523, t: 0.08, d: 0.08, v: 0.08 }, { f: 659, t: 0.16, d: 0.08, v: 0.08 }, { f: 784, t: 0.24, d: 0.08, v: 0.08 }, { f: 1047, t: 0.32, d: 0.3, v: 0.08 }],
   potion: [{ f: 440, to: 880, d: 0.3, type: 'sine', v: 0.12 }],
+  boom:   [{ f: 220, d: 0.10, type: 'sawtooth', v: 0.05 }, { f: 110, t: 0.03, d: 0.14, type: 'square', v: 0.04 }],
   win:    [{ f: 523, d: 0.15, v: 0.08 }, { f: 659, t: 0.15, d: 0.15, v: 0.08 }, { f: 784, t: 0.3, d: 0.15, v: 0.08 }, { f: 1047, t: 0.45, d: 0.4, v: 0.08 }],
 };
 
@@ -1532,6 +1533,37 @@ class GameScene extends Phaser.Scene {
     slime.patrol = e;
   }
 
+  // One firework: a ring of little sparks flies out, falls a bit and fades
+  fireworkBurst(x, y) {
+    const colors = [0xff5252, 0xffd54a, 0x69f0ae, 0x40c4ff, 0xe040fb, 0xffffff];
+    const color = Phaser.Utils.Array.GetRandom(colors);
+    sfx(this, 'boom');
+    const n = 22;
+    for (let i = 0; i < n; i++) {
+      const spark = this.add.rectangle(x, y, 4, 4, color).setDepth(40);
+      const angle = (i / n) * Math.PI * 2;
+      const dist = Phaser.Math.Between(40, 85);
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist + 30,   // + 30: sparks drift downward as they fade
+        alpha: 0,
+        duration: 900,
+        ease: 'Cubic.easeOut',
+        onComplete: () => spark.destroy(),
+      });
+    }
+  }
+
+  // A few seconds of fireworks across the screen
+  startFireworks() {
+    const W = this.scale.width;
+    this.time.addEvent({
+      delay: 280, repeat: 24,
+      callback: () => this.fireworkBurst(Phaser.Math.Between(60, W - 60), Phaser.Math.Between(40, 190)),
+    });
+  }
+
   defeatBoss(king) {
     king.dying = true;
     king.body.enable = false;
@@ -1547,6 +1579,7 @@ class GameScene extends Phaser.Scene {
     this.gameWon = true;
     sfx(this, 'win');
     this.time.delayedCall(700, () => sfx(this, 'level'));
+    this.time.delayedCall(600, () => this.startFireworks());
     const isNewBest = bestScore > this.startBest;
     this.messageText.setText('You saved the princess! Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'));
     this.winInputAt = this.time.now + 2500;   // so jumping (Space) doesn't restart the game before you see the message
