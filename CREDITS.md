@@ -12,3 +12,6 @@
 ## Door and key
 - Door sprite sheet (`assets/door/door.png`): original pixel art drawn with code by `tools/make_door.py`.
 - Key (`assets/pickups/32px/key-32px_strip8.png`): from the SpritePilot Pickups Pack (CC0), see above.
+
+## Level scenery
+- Backdrops, platform tiles and decorations (`assets/scenery/`): original pixel art drawn with code by `tools/make_scenery.py`.

@@ -301,6 +301,8 @@ const UPGRADE_EVERY = 5;
 
 // Chapters. Every run has a locked door at the end of the 3rd level you play, and another at the end
 // of the last slime level (just before the moving platforms start). The door's spot is random each time.
+// Each chapter has its own look (pictures made by tools/make_scenery.py): meadow, swamp, sky
+const THEMES = ['meadow', 'swamp', 'sky'];
 const CHAPTER_NAMES = ['Getting Started', 'Slime Trouble', 'The Long Climb'];
 
 // Bonus pickups. Each run, every pickup below is placed in a RANDOM level (after level 1),
@@ -497,6 +499,14 @@ class MenuScene extends Phaser.Scene {
       this.load.spritesheet('slime-' + look, 'assets/enemies/slime-' + look + '.png', { frameWidth: 32, frameHeight: 32 });
     }
 
+    // Level scenery: for each theme a backdrop, two platform tiles and a strip of 4 decorations
+    for (const th of THEMES) {
+      this.load.image(th + '-bg', 'assets/scenery/' + th + '-bg.png');
+      this.load.image(th + '-float', 'assets/scenery/' + th + '-float.png');
+      this.load.image(th + '-ground', 'assets/scenery/' + th + '-ground.png');
+      this.load.spritesheet(th + '-decor', 'assets/scenery/' + th + '-decor.png', { frameWidth: 24, frameHeight: 24 });
+    }
+
     // Door (4 frames: locked, then opening; original art from tools/make_door.py) and key (8 frames)
     this.load.spritesheet('door', 'assets/door/door.png', { frameWidth: 32, frameHeight: 48 });
     this.load.spritesheet('key', 'assets/pickups/32px/key-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
@@ -574,6 +584,9 @@ class MenuScene extends Phaser.Scene {
       }
     }
 
+    for (const th of THEMES) for (const part of ['bg', 'float', 'ground', 'decor']) {
+      if (this.textures.exists(th + '-' + part)) this.textures.get(th + '-' + part).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    }
     for (const k of ['door', 'key']) if (this.textures.exists(k)) this.textures.get(k).setFilter(Phaser.Textures.FilterMode.NEAREST);
     if (this.textures.exists('key') && !this.anims.exists('key-anim')) {
       this.anims.create({ key: 'key-anim', frames: this.anims.generateFrameNumbers('key', { start: 0, end: 7 }), frameRate: 10, repeat: -1 });
@@ -677,6 +690,7 @@ class GameScene extends Phaser.Scene {
     this.levelText = this.add.text(12, 30, '', style);
     this.messageText = this.add.text(12, 52, '', style);
     this.starText = this.add.text(12, 74, '', { ...style, color: '#ffd54a' });
+    for (const t of [this.scoreText, this.levelText, this.messageText, this.starText]) t.setDepth(20);   // keep the text in front of the scenery
     // Hearts sit in the top-right corner (origin 1,0 means "anchor at the text's top-right")
     this.hasHeartSprites = this.textures.exists('heart');
     this.heartSprites = [];
@@ -824,13 +838,37 @@ class GameScene extends Phaser.Scene {
     this.enemies.clear(true, true);
     this.doors.clear(true, true);
     this.keyItems.clear(true, true);
+    if (this.scenery) this.scenery.forEach(o => o.destroy());   // the old backdrop, tiles and decorations
+    this.scenery = [];
     this.hasDoor = false; this.hasKey = false; this.keySpawned = false; this.exiting = false;
     this.pendingHit = false;
+
+    // Which chapter are we in? That decides the look: 0 = meadow, 1 = swamp, 2 = sky
+    const ends = this.chapterEnds();
+    const theme = THEMES[ends.filter(e => e < i + 1).length] || THEMES[0];
+    if (this.textures.exists(theme + '-bg')) {
+      this.scenery.push(this.add.image(this.scale.width / 2, this.scale.height / 2, theme + '-bg').setDepth(-10));
+    }
 
     for (const p of level.platforms) {
       // Phaser positions rectangles by their CENTER, so add half the width/height
       const r = this.add.rectangle(p.x + p.w / 2, p.y + p.h / 2, p.w, p.h, 0x5a8f4e);
-      this.platforms.add(r);
+      this.platforms.add(r);   // this rectangle is the solid part the player stands on...
+      // ...and a tiled picture is drawn over it (a thin floating tile, or a thick ground tile)
+      const tile = theme + (p.h > 20 ? '-ground' : '-float');
+      if (this.textures.exists(tile)) {
+        r.setVisible(false);
+        this.scenery.push(this.add.tileSprite(p.x + p.w / 2, p.y + p.h / 2, p.w, p.h, tile));
+        // a few decorations (bush, flowers, ...) standing on wide platforms; they are only for looks
+        if (p.w >= 100 && this.textures.exists(theme + '-decor')) {
+          const count = p.w >= 200 ? 3 : 2;
+          for (let n = 0; n < count; n++) {
+            const dx = Phaser.Math.Between(p.x + 16, p.x + p.w - 16);
+            if (Math.abs(dx - (level.start.x + 12)) < 30 && Math.abs(p.y - (level.start.y + 32)) < 8) continue;   // keep the start clear
+            this.scenery.push(this.add.image(dx, p.y - 12, theme + '-decor', Phaser.Math.Between(0, 3)).setDepth(-1));
+          }
+        }
+      }
     }
     for (const c of level.coins) {
       let coin;
