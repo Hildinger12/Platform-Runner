@@ -884,10 +884,16 @@ class GameScene extends Phaser.Scene {
   }
 
   resetRun() {
-    // Level order for this run: level 1 always comes first, the rest are shuffled.
-    // this.order holds positions in the `levels` list, e.g. [0, 7, 3, 10, ...]
-    const rest = Phaser.Utils.Array.Shuffle(levels.map((l, i) => i).slice(1));
-    this.order = [0, ...rest];
+    // Level order for this run, so the game gets steadily harder:
+    //   1st: levels with no enemies,  2nd: levels with slimes,  3rd: levels with moving platforms.
+    // Level 1 always comes first, and inside each group the levels are shuffled.
+    // this.order holds positions in the `levels` list, e.g. [0, 3, 1, 8, ...]
+    const tierOf = l => (l.movers && l.movers.length) ? 2 : ((l.enemies && l.enemies.length) ? 1 : 0);
+    this.order = [0];
+    for (let tier = 0; tier <= 2; tier++) {
+      const group = levels.map((l, i) => i).filter(i => i !== 0 && tierOf(levels[i]) === tier);
+      this.order.push(...Phaser.Utils.Array.Shuffle(group));
+    }
 
     // Pickup plan for this run: pick random positions (never the first level) and give each a pickup.
     // this.pickupPlan looks like { 3: 'gem', 6: 'potion', 9: 'star', ... }  (position -> kind)
