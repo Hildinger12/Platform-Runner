@@ -61,6 +61,37 @@ const levels = [
     // Enemies patrol back and forth between minX and maxX (x is the enemy's center)
     enemies: [{x:200, y:318, minX:130, maxX:430, speed:70}],
   },
+  { // Level 4: stepping stones - there is no ground, so don't fall!
+    start: {x:40, y:280},
+    platforms: [
+      {x:0,   y:330, w:120, h:30},   // start ledge
+      {x:170, y:290, w:70,  h:14},
+      {x:290, y:250, w:70,  h:14},
+      {x:410, y:210, w:70,  h:14},
+      {x:530, y:170, w:90,  h:14},
+      {x:330, y:110, w:90,  h:14},
+      {x:150, y:130, w:100, h:14},
+      {x:20,  y:90,  w:90,  h:14},
+    ],
+    coins: [{x:205, y:260}, {x:325, y:220}, {x:445, y:180}, {x:575, y:140}, {x:375, y:80}, {x:200, y:100}, {x:65, y:60}],
+  },
+  { // Level 5: the gauntlet - three enemies
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:640, h:30},
+      {x:100, y:260, w:120, h:14},
+      {x:300, y:210, w:120, h:14},
+      {x:480, y:150, w:140, h:14},
+      {x:260, y:100, w:100, h:14},
+      {x:60,  y:90,  w:100, h:14},
+    ],
+    coins: [{x:160, y:230}, {x:360, y:180}, {x:550, y:120}, {x:310, y:70}, {x:110, y:60}, {x:600, y:300}],
+    enemies: [
+      {x:250, y:318, minX:160, maxX:450, speed:90},   // on the ground
+      {x:360, y:198, minX:325, maxX:395, speed:40},   // on the middle platform
+      {x:550, y:138, minX:505, maxX:595, speed:50},   // on the high platform
+    ],
+  },
 ];
 
 // Same feel as the old hand-made version, converted from "per frame" to "per second"
