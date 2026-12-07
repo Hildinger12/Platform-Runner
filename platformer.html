@@ -429,6 +429,9 @@ const UPGRADE_EVERY = 5;
 // Chapters. Every run has a locked door at the end of the 3rd level you play, and another at the end
 // of the last slime level (just before the moving platforms start). The door's spot is random each time.
 // Each chapter has its own look (pictures made by tools/make_scenery.py): meadow, swamp, sky
+// Shortcut for showing off levels: add ?stage=N (1 to 21) to the address and level N of the game's list always
+// opens, with its chapter's look. (?level=N instead means "the Nth level of a shuffled run".)
+const STAGE_PARAM = (() => { const n = parseInt(new URLSearchParams(location.search).get('stage'), 10); return n >= 1 && n <= levels.length ? n : 0; })();
 const THEMES = ['meadow', 'swamp', 'sky', 'castle'];
 const CHAPTER_NAMES = ['Getting Started', 'Slime Trouble', 'The Long Climb', 'The Castle'];
 
@@ -532,6 +535,7 @@ function sfx(scene, name) {
 // ---------------------------------------------------------------
 const MUSIC = {
   stepSeconds: 0.125,   // each step is one 16th note at 120 beats per minute
+  leadWave: 'square', leadVolume: 0.035,
   lead: [
     76,null,72,null, 69,null,72,null, 76,null,79,null, 76,72,69,null,     // bar 1: A minor
     77,null,72,null, 69,null,72,null, 77,null,81,null, 77,72,69,null,     // bar 2: F
@@ -541,8 +545,63 @@ const MUSIC = {
   bassRoots: [45, 41, 48, 43],   // one bass note per bar: A, F, C, G (low)
 };
 
+// One tune for each look of the game (all original, made up for this game).
+// Same layout as MUSIC above: 4 bars of 16 steps, and one bass note per bar.
+const TUNES = {
+  meadow: MUSIC,
+  swamp: {   // slow and spooky: D minor, B flat, G minor, A
+    stepSeconds: 0.17, leadWave: 'triangle', leadVolume: 0.06,
+    lead: [
+      74,null,null,null, 77,null,null,null, 81,null,77,null, 74,null,null,null,
+      70,null,null,null, 74,null,null,null, 77,null,74,null, 70,null,null,null,
+      67,null,null,null, 70,null,null,null, 74,null,70,null, 67,null,null,null,
+      69,null,null,null, 73,null,null,null, 76,null,73,null, 69,null,76,null,
+    ],
+    bassRoots: [38, 34, 43, 33],
+  },
+  sky: {     // bright and quick: C, G, A minor, F
+    stepSeconds: 0.11, leadWave: 'square', leadVolume: 0.03,
+    lead: [
+      72,76,79,84, 79,76,72,76, 72,76,79,84, 79,76,72,null,
+      71,74,79,83, 79,74,71,74, 71,74,79,83, 79,74,71,null,
+      72,76,81,84, 81,76,72,76, 72,76,81,84, 81,76,72,null,
+      72,77,81,84, 81,77,72,77, 72,77,81,84, 81,77,72,null,
+    ],
+    bassRoots: [48, 43, 45, 41],
+  },
+  castle: {  // dark march: E minor, C, D, B
+    stepSeconds: 0.14, leadWave: 'sawtooth', leadVolume: 0.03,
+    lead: [
+      64,null,67,null, 71,null,67,null, 64,null,67,null, 71,72,71,null,
+      60,null,64,null, 67,null,64,null, 60,null,64,null, 67,68,67,null,
+      62,null,66,null, 69,null,66,null, 62,null,66,null, 69,70,69,null,
+      59,null,63,null, 66,null,63,null, 59,null,63,null, 66,67,66,63,
+    ],
+    bassRoots: [40, 36, 38, 35],
+  },
+  boss: {    // fast and angry: E minor, F, E minor, B
+    stepSeconds: 0.095, leadWave: 'sawtooth', leadVolume: 0.04,
+    lead: [
+      64,64,null,64, 67,null,64,null, 71,null,67,null, 64,null,null,null,
+      65,65,null,65, 68,null,65,null, 72,null,68,null, 65,null,null,null,
+      64,64,null,64, 67,null,64,null, 71,null,67,null, 64,null,null,null,
+      59,59,null,59, 63,null,59,null, 66,null,63,null, 71,70,68,66,
+    ],
+    bassRoots: [40, 41, 40, 35],
+  },
+};
+
 const Music = {
   ctx: null, gain: null, timer: null, step: 0, nextTime: 0, started: false,
+  tune: TUNES.meadow, tuneName: 'meadow',
+
+  // Switch to another tune (it starts from the beginning). Does nothing if it is already playing.
+  setTune(name) {
+    if (!TUNES[name] || this.tuneName === name) return;
+    this.tuneName = name;
+    this.tune = TUNES[name];
+    this.step = 0;
+  },
 
   midiToHz: m => 440 * Math.pow(2, (m - 69) / 12),
 
@@ -569,14 +628,15 @@ const Music = {
     if (!ctx || ctx.state !== 'running') return;
     if (this.nextTime < ctx.currentTime) this.nextTime = ctx.currentTime + 0.05;   // we fell behind: catch up
     while (this.nextTime < ctx.currentTime + 0.3) {
-      const i = this.step % MUSIC.lead.length;
-      const note = MUSIC.lead[i];
-      if (note !== null) this.note(note, this.nextTime, MUSIC.stepSeconds * 0.9, 'square', 0.035);
+      const T = this.tune;
+      const i = this.step % T.lead.length;
+      const note = T.lead[i];
+      if (note !== null) this.note(note, this.nextTime, T.stepSeconds * 0.9, T.leadWave, T.leadVolume);
       const bar = Math.floor(i / 16), beat = i % 16;
-      const root = MUSIC.bassRoots[bar];
-      if (beat % 4 === 0) this.note(root, this.nextTime, MUSIC.stepSeconds * 3, 'triangle', 0.09);
-      if (beat === 6 || beat === 14) this.note(root + 12, this.nextTime, MUSIC.stepSeconds * 1.5, 'triangle', 0.05);
-      this.nextTime += MUSIC.stepSeconds;
+      const root = T.bassRoots[bar];
+      if (beat % 4 === 0) this.note(root, this.nextTime, T.stepSeconds * 3, 'triangle', 0.09);
+      if (beat === 6 || beat === 14) this.note(root + 12, this.nextTime, T.stepSeconds * 1.5, 'triangle', 0.05);
+      this.nextTime += T.stepSeconds;
       this.step += 1;
     }
   },
@@ -604,6 +664,52 @@ const Music = {
     }
   },
 };
+
+// ---------------------------------------------------------------
+// Medieval look shared by the pop-up screens: parchment panels, iron-and-gold frames, ribbon buttons.
+// Each helper returns the objects it made, so a screen can destroy them all when it closes.
+// ---------------------------------------------------------------
+const MED_FONT = 'Georgia, "Palatino Linotype", serif';
+const MED_GOLD = 0xd4a838, MED_IRON = 0x2a1f18, MED_RED = 0x8c1c1c;
+
+// Dim, candle-lit backdrop that covers the whole screen (and soaks up taps)
+function medBackdrop(scene, depth) {
+  const r = scene.add.rectangle(scene.scale.width / 2, scene.scale.height / 2, scene.scale.width, scene.scale.height, 0x120a06, 0.9).setDepth(depth);
+  r.setInteractive();
+  return r;
+}
+
+// A parchment panel with an iron frame, a thin gold line and gold studs in the corners
+function medPanel(scene, cx, cy, w, h, depth) {
+  const g = scene.add.graphics().setDepth(depth);
+  g.fillStyle(0x000000, 0.5);   g.fillRoundedRect(cx - w / 2 + 5, cy - h / 2 + 7, w, h, 8);
+  g.fillStyle(0xe6d3a3, 1);     g.fillRoundedRect(cx - w / 2, cy - h / 2, w, h, 8);
+  g.fillStyle(0xcdb27c, 0.55);  g.fillRoundedRect(cx - w / 2, cy - h / 2, w, 12, 8); g.fillRoundedRect(cx - w / 2, cy + h / 2 - 12, w, 12, 8);
+  g.lineStyle(4, MED_IRON, 1);  g.strokeRoundedRect(cx - w / 2, cy - h / 2, w, h, 8);
+  g.lineStyle(2, MED_GOLD, 1);  g.strokeRect(cx - w / 2 + 8, cy - h / 2 + 8, w - 16, h - 16);
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    g.fillStyle(MED_GOLD, 1); g.fillCircle(cx + sx * (w / 2 - 8), cy + sy * (h / 2 - 8), 4);
+    g.lineStyle(1, MED_IRON, 1); g.strokeCircle(cx + sx * (w / 2 - 8), cy + sy * (h / 2 - 8), 4);
+  }
+  return g;
+}
+
+// Text in dark ink on parchment
+function medText(scene, x, y, str, size, depth, opts = {}) {
+  return scene.add.text(x, y, str, { fontFamily: MED_FONT, fontSize: size + 'px', color: opts.color || '#3b2a1a', fontStyle: opts.style || 'normal', align: 'center', wordWrap: opts.wrap ? { width: opts.wrap } : undefined, lineSpacing: opts.lineSpacing || 0 }).setOrigin(0.5).setDepth(depth);
+}
+
+// A button: dark iron with a gold border and gold lettering; it brightens when you point at it.
+// Returns [box, text]. The label text can be changed later with text.setText().
+function medButton(scene, x, y, w, h, label, depth, onClick, event = 'pointerup') {
+  const box = scene.add.rectangle(x, y, w, h, 0x3a2a20).setStrokeStyle(3, MED_GOLD).setDepth(depth);
+  box.setInteractive({ useHandCursor: true });
+  box.on(event, onClick);
+  box.on('pointerover', () => box.setFillStyle(0x5a4030));
+  box.on('pointerout',  () => box.setFillStyle(0x3a2a20));
+  const text = scene.add.text(x, y, label, { fontFamily: MED_FONT, fontSize: '20px', fontStyle: 'bold', color: '#f6dd8e' }).setOrigin(0.5).setDepth(depth + 1);
+  return [box, text];
+}
 
 // ---------------------------------------------------------------
 // Start screen
@@ -864,24 +970,24 @@ class GameScene extends Phaser.Scene {
 
     // TEMPORARY test shortcut: add ?level=12 to the page address to start on the 12th level of a run
     const jump = parseInt(new URLSearchParams(location.search).get('level'), 10);
-    this.loadLevel(jump >= 1 && jump <= levels.length ? jump - 1 : 0);
+    this.loadLevel(STAGE_PARAM ? this.order.indexOf(STAGE_PARAM - 1) : (jump >= 1 && jump <= levels.length ? jump - 1 : 0));
     this.showIntro();
   }
 
   // The story, shown when a run starts: the Slime King has captured the princess
   showIntro() {
     const W = this.scale.width, H = this.scale.height;
-    const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff', align: 'center' };
     const objs = [];
-    objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x101826, 0.94).setDepth(30));
-    objs.push(this.add.text(W / 2, 52, 'The princess has been captured!', { ...font, fontSize: '30px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
-    if (this.textures.exists('slime-king')) objs.push(this.add.sprite(170, 190, 'slime-king', 0).setDepth(31));
+    objs.push(medBackdrop(this, 30));
+    objs.push(medPanel(this, W / 2, H / 2, 540, 290, 31));
+    objs.push(medText(this, W / 2, 78, 'The princess has been captured!', 27, 32, { style: 'bold', color: '#6b1414' }));
+    if (this.textures.exists('slime-king')) objs.push(this.add.sprite(170, 170, 'slime-king', 0).setDepth(32));
     if (this.textures.exists('princess')) {
-      objs.push(this.add.image(480, 190, 'cage').setDepth(32));
-      objs.push(this.add.sprite(480, 198, 'princess').play('princess-idle').setDepth(31));
+      objs.push(this.add.image(470, 168, 'cage').setDepth(33));
+      objs.push(this.add.sprite(470, 176, 'princess').play('princess-idle').setDepth(32));
     }
-    objs.push(this.add.text(W / 2, 276, 'The Slime King locked her in a cage at the end of his castle.\nCollect coins, stomp slimes and get through all four chapters to save her!', { ...font, fontSize: '16px', lineSpacing: 6 }).setOrigin(0.5).setDepth(31));
-    objs.push(this.add.text(W / 2, 330, (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to begin', { ...font, fontSize: '15px', color: '#ffd54a' }).setOrigin(0.5).setDepth(31));
+    objs.push(medText(this, W / 2, 245, 'The Slime King has locked her in a cage at the end of his castle.\nCollect coins, stomp slimes and fight through four chapters to save her!', 15, 32, { style: 'italic', lineSpacing: 4 }));
+    objs.push(medText(this, W / 2, 298, (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to begin', 15, 32, { style: 'bold', color: '#8c1c1c' }));
     this.menuOpen = true;
     this.physics.pause();
     const go = () => {
@@ -966,23 +1072,19 @@ class GameScene extends Phaser.Scene {
 
     const W = this.scale.width, H = this.scale.height;
     const objs = this.pauseObjs = [];
-    const overlay = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.75).setDepth(30);
-    overlay.setInteractive();   // soaks up taps so they don't reach the game underneath
-    objs.push(overlay);
-    objs.push(this.add.text(W / 2, 60, 'Paused', { fontFamily: 'system-ui, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5).setDepth(31));
+    objs.push(medBackdrop(this, 30));            // soaks up taps so they don't reach the game underneath
+    objs.push(medPanel(this, W / 2, H / 2, 320, 336, 31));
+    objs.push(medText(this, W / 2, 56, 'Paused', 32, 32, { style: 'bold', color: '#6b1414' }));
 
     const makeButton = (y, label, onClick) => {
-      const box = this.add.rectangle(W / 2, y, 240, 44, 0x2b2b3a).setStrokeStyle(2, 0xffffff).setDepth(31);
-      box.setInteractive({ useHandCursor: true });
-      box.on('pointerup', onClick);
-      const text = this.add.text(W / 2, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: '20px', color: '#ffffff' }).setOrigin(0.5).setDepth(32);
+      const [box, text] = medButton(this, W / 2, y, 230, 42, label, 32, onClick);
       objs.push(box, text);
       return text;
     };
-    makeButton(125, 'Resume', () => this.closePause());
-    this.soundButtonText = makeButton(181, '', () => { muted = !muted; });   // label is kept up to date in update()
-    makeButton(237, 'Restart run', () => { this.closePause(); this.scene.restart(); });
-    makeButton(293, 'Main menu', () => { this.closePause(); this.scene.start('menu'); });
+    makeButton(120, 'Resume', () => this.closePause());
+    this.soundButtonText = makeButton(176, '', () => { muted = !muted; });   // label is kept up to date in update()
+    makeButton(232, 'Restart run', () => { this.closePause(); this.scene.restart(); });
+    makeButton(288, 'Main menu', () => { this.closePause(); this.scene.start('menu'); });
   }
 
   closePause() {
@@ -1035,6 +1137,7 @@ class GameScene extends Phaser.Scene {
     // Which chapter are we in? That decides the look: 0 = meadow, 1 = swamp, 2 = sky
     const ends = this.chapterEnds();
     const theme = THEMES[ends.filter(e => e < i + 1).length] || THEMES[0];
+    Music.setTune(level.boss ? 'boss' : theme);   // each chapter has its own music
     // Plain colour behind everything, so the zoomed-out view never shows empty space
     const skyColors = { meadow: 0x8fd0ff, swamp: 0x2a1f4d, sky: 0xff9966, castle: 0x1a0f1f };
     this.scenery.push(this.add.rectangle(this.scale.width / 2, this.scale.height / 2, 2400, 1800, skyColors[theme] || 0x8fd0ff).setDepth(-20));
@@ -1258,15 +1361,16 @@ class GameScene extends Phaser.Scene {
   }
 
   showChapterScreen(n) {
-    const chapter = this.chapterEnds().indexOf(n) + 1;   // 1 or 2
+    const chapter = this.chapterEnds().indexOf(n) + 1;   // 1, 2 or 3
     const W = this.scale.width, H = this.scale.height;
-    const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff', align: 'center' };
     const objs = [];
-    objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x101826, 0.92).setDepth(30));
-    objs.push(this.add.text(W / 2, 90, 'Chapter ' + chapter + ' complete!', { ...font, fontSize: '34px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
-    objs.push(this.add.text(W / 2, 170, 'Chapter ' + (chapter + 1), { ...font, fontSize: '22px', color: '#ffd54a' }).setOrigin(0.5).setDepth(31));
-    objs.push(this.add.text(W / 2, 205, CHAPTER_NAMES[chapter] || '', { ...font, fontSize: '30px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
-    objs.push(this.add.text(W / 2, 290, 'Hearts restored!   ' + (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to continue', { ...font, fontSize: '16px' }).setOrigin(0.5).setDepth(31));
+    objs.push(medBackdrop(this, 30));
+    objs.push(medPanel(this, W / 2, H / 2, 460, 250, 31));
+    objs.push(medText(this, W / 2, 98, 'Chapter ' + chapter + ' complete!', 28, 32, { style: 'bold', color: '#6b1414' }));
+    objs.push(medText(this, W / 2, 150, 'Chapter ' + (chapter + 1), 20, 32, { style: 'italic' }));
+    objs.push(medText(this, W / 2, 190, CHAPTER_NAMES[chapter] || '', 32, 32, { style: 'bold' }));
+    objs.push(medText(this, W / 2, 236, 'Your hearts are restored!', 15, 32, { style: 'italic', color: '#8c1c1c' }));
+    objs.push(medText(this, W / 2, 268, (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to continue', 14, 32, { style: 'bold', color: '#8c1c1c' }));
     this.hearts = this.maxHearts;   // a rest between chapters: hearts are refilled
     this.updateHud();
     this.menuOpen = true;
@@ -1291,11 +1395,8 @@ class GameScene extends Phaser.Scene {
 
   showPlayAgain() {
     const W = this.scale.width;
-    const button = this.add.rectangle(W / 2, 150, 240, 54, 0x5a8f4e).setStrokeStyle(2, 0xffffff).setDepth(10);
-    button.setInteractive({ useHandCursor: true });
-    button.on('pointerdown', () => this.scene.restart());
-    this.add.text(W / 2, 150, 'Play again', { fontFamily: 'system-ui, sans-serif', fontSize: '22px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
-    this.add.text(W / 2, 190, 'or press Enter / Space', { fontFamily: 'system-ui, sans-serif', fontSize: '13px', color: getComputedStyle(document.body).color }).setOrigin(0.5).setDepth(11);
+    const [box, text] = medButton(this, W / 2, 160, 240, 54, 'Play again', 40, () => this.scene.restart(), 'pointerdown');
+    this.add.text(W / 2, 200, 'or press Enter / Space', { fontFamily: MED_FONT, fontSize: '14px', fontStyle: 'italic', color: '#f6dd8e', stroke: '#2a1408', strokeThickness: 3 }).setOrigin(0.5).setDepth(41);
   }
 
   resetRun() {
@@ -1307,7 +1408,8 @@ class GameScene extends Phaser.Scene {
     this.order = [0];
     for (let tier = 0; tier <= 4; tier++) {
       const group = levels.map((l, i) => i).filter(i => i !== 0 && tierOf(levels[i]) === tier);
-      this.order.push(...Phaser.Utils.Array.Shuffle(group));
+      // With ?stage=N in the address the order is NOT shuffled, so a stage number always means the same level
+      this.order.push(...(STAGE_PARAM ? group : Phaser.Utils.Array.Shuffle(group)));
     }
 
     // Pickup plan for this run: pick random positions (never the first level) and give each a pickup.
@@ -1668,8 +1770,8 @@ class GameScene extends Phaser.Scene {
     this.winInputAt = this.time.now + 2500;   // so jumping (Space) doesn't restart the game before you see the message
     const W = this.scale.width;
     this.time.delayedCall(1000, () => {
-      this.add.text(W / 2, 70, 'You saved the princess!', { fontFamily: 'system-ui, sans-serif', fontSize: '34px', fontStyle: 'bold', color: '#ffd54a', stroke: '#000000', strokeThickness: 5 }).setOrigin(0.5).setDepth(30);
-      this.add.text(W / 2, 105, 'Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'), { fontFamily: 'system-ui, sans-serif', fontSize: '20px', fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5).setDepth(30);
+      this.add.text(W / 2, 70, 'You saved the princess!', { fontFamily: MED_FONT, fontSize: '36px', fontStyle: 'bold', color: '#f2d27a', stroke: '#2a1408', strokeThickness: 6 }).setOrigin(0.5).setDepth(30);
+      this.add.text(W / 2, 105, 'Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'), { fontFamily: MED_FONT, fontSize: '20px', fontStyle: 'bold', color: '#fff3d0', stroke: '#2a1408', strokeThickness: 4 }).setOrigin(0.5).setDepth(30);
     });
     this.time.delayedCall(1600, () => this.showPlayAgain());
   }
