@@ -43,6 +43,11 @@ const GRAVITY = 0.6, SPEED = 3.2, JUMP = -11.5;
 // --- Score: goes up by 1 every time a coin is collected ---
 let score = 0;
 
+// --- Double jump: how many jumps are allowed before touching the ground ---
+const MAX_JUMPS = 2;
+let jumpsLeft = MAX_JUMPS;
+let jumpWasHeld = false;   // lets us detect a fresh key press
+
 // Returns true if two rectangles overlap
 function overlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -54,11 +59,15 @@ function update() {
   if (keys.ArrowLeft  || keys.KeyA) player.vx = -SPEED;
   if (keys.ArrowRight || keys.KeyD) player.vx =  SPEED;
 
-  // 2. Jump only when standing on something
-  if ((keys.Space || keys.ArrowUp || keys.KeyW) && player.onGround) {
+  // 2. Jump: allowed while we still have jumps left.
+  //    We only react to a NEW key press, so holding the key doesn't use both jumps at once.
+  const jumpHeld = keys.Space || keys.ArrowUp || keys.KeyW;
+  if (jumpHeld && !jumpWasHeld && jumpsLeft > 0) {
     player.vy = JUMP;
     player.onGround = false;
+    jumpsLeft -= 1;
   }
+  jumpWasHeld = jumpHeld;
 
   // 3. Gravity pulls down every frame
   player.vy += GRAVITY;
@@ -77,7 +86,7 @@ function update() {
   player.onGround = false;
   for (const p of platforms) {
     if (overlap(player, p)) {
-      if (player.vy > 0) { player.y = p.y - player.h; player.onGround = true; }
+      if (player.vy > 0) { player.y = p.y - player.h; player.onGround = true; jumpsLeft = MAX_JUMPS; }
       else if (player.vy < 0) { player.y = p.y + p.h; }
       player.vy = 0;
     }
