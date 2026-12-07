@@ -322,7 +322,6 @@ const levels = [
     enemies: [
       {x:320, y:318, minX:285, maxX:355, speed:55},
       {x:590, y:318, minX:555, maxX:625, speed:65},
-      {x:320, y:178, minX:285, maxX:355, speed:45},
       {x:110, y:108, minX:75,  maxX:145, speed:40},
       {x:530, y:108, minX:495, maxX:565, speed:40},
     ],
@@ -347,7 +346,6 @@ const levels = [
     enemies: [
       {x:595, y:318, minX:560, maxX:630, speed:70},
       {x:480, y:108, minX:455, maxX:505, speed:35},
-      {x:320, y:178, minX:295, maxX:345, speed:30},
     ],
   },
   { // Level 19: slime gauntlet
@@ -366,7 +364,6 @@ const levels = [
     enemies: [
       {x:140, y:318, minX:100, maxX:190, speed:70},
       {x:540, y:318, minX:455, maxX:625, speed:75},
-      {x:100, y:228, minX:50,  maxX:150, speed:45},
       {x:320, y:188, minX:270, maxX:370, speed:50},
       {x:540, y:228, minX:490, maxX:590, speed:45},
     ],
@@ -393,15 +390,13 @@ const levels = [
     enemies: [
       {x:320, y:318, minX:285, maxX:355, speed:60},
       {x:600, y:318, minX:575, maxX:625, speed:50},
-      {x:505, y:218, minX:480, maxX:530, speed:35},
       {x:320, y:158, minX:285, maxX:355, speed:45},
       {x:540, y:98,  minX:510, maxX:570, speed:40},
-      {x:320, y:48,  minX:285, maxX:355, speed:40},
     ],
   },
   // ---- The boss: stomp the Slime King to free the princess. No coins here. ----
   { // Level 21: the Slime King
-    boss: { x: 480, minX: 70, maxX: 570, hp: 5, speed: 60 },
+    boss: { x: 480, minX: 70, maxX: 570, hp: 8, speed: 100 },
     princess: { x: 320, y: 150 },   // y = the top of the platform she stands on
     start: {x:20, y:280},
     platforms: [
@@ -1112,7 +1107,7 @@ class GameScene extends Phaser.Scene {
       king.body.setImmovable(true);
       king.body.setVelocityX(-b.speed);
       king.patrol = { minX: b.minX, maxX: b.maxX, speed: b.speed };
-      king.boss = true; king.hp = b.hp; king.hurtUntil = 0;
+      king.boss = true; king.hp = b.hp; king.maxHp = b.hp; king.hurtUntil = 0;
       this.boss = king;
       this.bossText = this.add.text(this.scale.width / 2, 8, '', { fontFamily: 'system-ui, sans-serif', fontSize: '18px', color: '#ff6b6b', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5, 0).setDepth(20);
       this.scenery.push(this.bossText);
@@ -1150,7 +1145,7 @@ class GameScene extends Phaser.Scene {
 
     this.respawn();
     this.levelDoneTimer = null;
-    this.messageText.setText(this.hasDoor ? 'Collect the coins, then find the key!' : (level.boss ? 'Stomp the Slime King 5 times to save the princess!' : ''));
+    this.messageText.setText(this.hasDoor ? 'Collect the coins, then find the key!' : (level.boss ? 'Stomp the Slime King 8 times to save the princess!' : ''));
     this.updateHud();
   }
 
@@ -1263,7 +1258,9 @@ class GameScene extends Phaser.Scene {
     objs.push(this.add.text(W / 2, 90, 'Chapter ' + chapter + ' complete!', { ...font, fontSize: '34px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
     objs.push(this.add.text(W / 2, 170, 'Chapter ' + (chapter + 1), { ...font, fontSize: '22px', color: '#ffd54a' }).setOrigin(0.5).setDepth(31));
     objs.push(this.add.text(W / 2, 205, CHAPTER_NAMES[chapter] || '', { ...font, fontSize: '30px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(31));
-    objs.push(this.add.text(W / 2, 290, (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to continue', { ...font, fontSize: '16px' }).setOrigin(0.5).setDepth(31));
+    objs.push(this.add.text(W / 2, 290, 'Hearts restored!   ' + (usingTouch ? 'Tap' : 'Press Enter / Space or tap') + ' to continue', { ...font, fontSize: '16px' }).setOrigin(0.5).setDepth(31));
+    this.hearts = this.maxHearts;   // a rest between chapters: hearts are refilled
+    this.updateHud();
     this.menuOpen = true;
     this.physics.pause();
     sfx(this, 'win');
@@ -1505,21 +1502,21 @@ class GameScene extends Phaser.Scene {
 
   updateBossText() {
     if (!this.boss || !this.bossText) return;
-    this.bossText.setText('Slime King  ' + '\u2665'.repeat(Math.max(0, this.boss.hp)) + '\u2661'.repeat(Math.max(0, 5 - this.boss.hp)));
+    this.bossText.setText('Slime King  ' + '\u2665'.repeat(Math.max(0, this.boss.hp)) + '\u2661'.repeat(Math.max(0, this.boss.maxHp - this.boss.hp)));
   }
 
   // The boss took a hit
   damageBoss(king) {
     king.hp -= 1;
-    king.hurtUntil = this.time.now + 1300;   // can't be hurt again for a moment, so one stomp = one hit
+    king.hurtUntil = this.time.now + 1000;   // can't be hurt again for a moment, so one stomp = one hit
     sfx(this, 'stomp');
     this.addPoints(5);
     this.floatText(king.x, king.y - 60, '+5');
     this.updateBossText();
     if (king.hp <= 0) { this.defeatBoss(king); return; }
-    king.patrol.speed *= 1.2;                               // angrier and faster
+    king.patrol.speed *= 1.1;                               // angrier and faster
     king.body.setVelocityX(king.body.velocity.x < 0 ? -king.patrol.speed : king.patrol.speed);
-    if (king.hp === 3 || king.hp === 1) this.spawnMinion();   // he calls a helper
+    if (king.hp === 6 || king.hp === 4 || king.hp === 2) this.spawnMinion();   // he calls a helper
   }
 
   // A small slime joins the fight
