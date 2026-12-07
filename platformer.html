@@ -17,7 +17,7 @@
 </head>
 <body>
 <div id="game"></div>
-<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins!</p>
+<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins! Press M to mute sound.</p>
 <script>
 // ---------------------------------------------------------------
 // Levels: each level is a list of platforms, coins and a start position.
@@ -181,6 +181,97 @@ const UPGRADES = [
     apply: s => { s.speed = Math.round(s.speed * 1.2); } },
 ];
 
+// ---------------------------------------------------------------
+// Best score: saved in the browser (localStorage) so it survives refreshes.
+// ---------------------------------------------------------------
+const BEST_KEY = 'platformRunnerBestScore';
+let bestScore = 0;
+try { bestScore = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) { /* storage blocked: just skip saving */ }
+function saveBest() {
+  try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (e) { /* ignore */ }
+}
+
+// ---------------------------------------------------------------
+// Sound effects: made with the browser's Web Audio, so no sound files are needed.
+// Each effect is a list of short notes: f = pitch (Hz), to = pitch to slide to,
+// t = start delay (seconds), d = length (seconds), v = volume.
+// ---------------------------------------------------------------
+let muted = false;
+addEventListener('keydown', e => { if (e.code === 'KeyM') muted = !muted; });
+
+const SFX = {
+  jump:   [{ f: 300, to: 620, d: 0.14, type: 'square', v: 0.07 }],
+  coin:   [{ f: 988, d: 0.07, type: 'square', v: 0.06 }, { f: 1319, t: 0.07, d: 0.14, type: 'square', v: 0.06 }],
+  stomp:  [{ f: 220, to: 70, d: 0.18, type: 'sawtooth', v: 0.12 }],
+  hurt:   [{ f: 420, to: 90, d: 0.4, type: 'sawtooth', v: 0.12 }],
+  level:  [{ f: 523, d: 0.1, v: 0.08 }, { f: 659, t: 0.1, d: 0.1, v: 0.08 }, { f: 784, t: 0.2, d: 0.2, v: 0.08 }],
+  pick:   [{ f: 660, d: 0.08, type: 'square', v: 0.07 }, { f: 880, t: 0.08, d: 0.16, type: 'square', v: 0.07 }],
+  start:  [{ f: 392, d: 0.1, v: 0.08 }, { f: 523, t: 0.1, d: 0.1, v: 0.08 }, { f: 659, t: 0.2, d: 0.1, v: 0.08 }, { f: 784, t: 0.3, d: 0.25, v: 0.08 }],
+  win:    [{ f: 523, d: 0.15, v: 0.08 }, { f: 659, t: 0.15, d: 0.15, v: 0.08 }, { f: 784, t: 0.3, d: 0.15, v: 0.08 }, { f: 1047, t: 0.45, d: 0.4, v: 0.08 }],
+};
+
+function sfx(scene, name) {
+  const ctx = scene.sound && scene.sound.context;   // Phaser's audio context
+  if (muted || !ctx) return;
+  try {
+    if (ctx.state === 'suspended') ctx.resume();
+    const now = ctx.currentTime;
+    for (const n of SFX[name]) {
+      const start = now + (n.t || 0);
+      const end = start + n.d;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = n.type || 'triangle';
+      osc.frequency.setValueAtTime(n.f, start);
+      if (n.to) osc.frequency.exponentialRampToValueAtTime(n.to, end);
+      gain.gain.setValueAtTime(n.v || 0.08, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, end);   // fade out so notes don't click
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(end + 0.02);
+    }
+  } catch (e) { /* sound is optional: never let it break the game */ }
+}
+
+// ---------------------------------------------------------------
+// Start screen
+// ---------------------------------------------------------------
+class MenuScene extends Phaser.Scene {
+  constructor() { super('menu'); }
+
+  create() {
+    const W = this.scale.width, H = this.scale.height;
+    const color = getComputedStyle(document.body).color;
+    const font = { fontFamily: 'system-ui, sans-serif', color };
+
+    this.add.text(W / 2, 70, 'Platform Runner', { ...font, fontSize: '44px', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.text(W / 2, 118, 'Grab every coin. Jump on enemies. Survive ' + levels.length + ' levels.', { ...font, fontSize: '16px' }).setOrigin(0.5);
+    this.add.text(W / 2, 156, 'Best score: ' + bestScore, { ...font, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5);
+
+    const button = this.add.rectangle(W / 2, 225, 240, 54, 0x5a8f4e).setStrokeStyle(2, 0xffffff);
+    button.setInteractive({ useHandCursor: true });
+    this.add.text(W / 2, 225, 'Start game', { fontFamily: 'system-ui, sans-serif', fontSize: '22px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.text(W / 2, 270, 'Press Enter or Space, or click', { ...font, fontSize: '14px' }).setOrigin(0.5);
+    this.add.text(W / 2, 320, 'Arrows / A D: move   Space / W / Up: jump (twice in mid-air)   M: mute', { ...font, fontSize: '12px' }).setOrigin(0.5);
+
+    this.starting = false;
+    button.on('pointerdown', () => this.startGame());
+    this.keys = this.input.keyboard.addKeys('ENTER,SPACE');
+  }
+
+  startGame() {
+    if (this.starting) return;
+    this.starting = true;
+    sfx(this, 'start');
+    this.scene.start('game');
+  }
+
+  update() {
+    if (Phaser.Input.Keyboard.JustDown(this.keys.ENTER) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) this.startGame();
+  }
+}
+
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
 
@@ -212,7 +303,8 @@ class GameScene extends Phaser.Scene {
 
     // Keyboard
     this.cursors = this.input.keyboard.createCursorKeys();
-    this.keys = this.input.keyboard.addKeys('W,A,D,SPACE,ONE,TWO,THREE');
+    this.keys = this.input.keyboard.addKeys('W,A,D,SPACE,ONE,TWO,THREE,ENTER');
+    this.startBest = bestScore;   // to tell if this run beats the saved best
 
     // On-screen text
     const textColor = getComputedStyle(document.body).color;
@@ -222,6 +314,8 @@ class GameScene extends Phaser.Scene {
     this.messageText = this.add.text(12, 52, '', style);
     // Hearts sit in the top-right corner (origin 1,0 means "anchor at the text's top-right")
     this.heartsText = this.add.text(this.scale.width - 12, 8, '', { ...style, fontSize: '22px', color: '#e0245e' }).setOrigin(1, 0);
+
+    this.soundText = this.add.text(this.scale.width - 12, this.scale.height - 8, '', { ...style, fontSize: '12px' }).setOrigin(1, 1);
 
     this.loadLevel(0);
   }
@@ -267,6 +361,15 @@ class GameScene extends Phaser.Scene {
     this.player.body.reset(s.x + 12, s.y + 16);
   }
 
+  showPlayAgain() {
+    const W = this.scale.width;
+    const button = this.add.rectangle(W / 2, 150, 240, 54, 0x5a8f4e).setStrokeStyle(2, 0xffffff).setDepth(10);
+    button.setInteractive({ useHandCursor: true });
+    button.on('pointerdown', () => this.scene.restart());
+    this.add.text(W / 2, 150, 'Play again', { fontFamily: 'system-ui, sans-serif', fontSize: '22px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
+    this.add.text(W / 2, 190, 'or press Enter / Space', { fontFamily: 'system-ui, sans-serif', fontSize: '13px', color: getComputedStyle(document.body).color }).setOrigin(0.5).setDepth(11);
+  }
+
   resetRun() {
     // Everything that upgrades can change goes back to its starting value
     this.score = 0;
@@ -305,6 +408,7 @@ class GameScene extends Phaser.Scene {
   }
 
   chooseUpgrade(u) {
+    sfx(this, 'pick');
     u.apply(this);
     this.menuObjs.forEach(o => o.destroy());
     this.menuObjs = [];
@@ -314,6 +418,7 @@ class GameScene extends Phaser.Scene {
   }
 
   loseHeart() {
+    sfx(this, 'hurt');
     this.hearts -= 1;
     if (this.hearts <= 0) {
       // Game over: reset everything and go back to level one
@@ -333,6 +438,7 @@ class GameScene extends Phaser.Scene {
     if (falling && fromAbove) {
       // Stomp! Remove the enemy and bounce the player upward
       enemy.destroy();
+      sfx(this, 'stomp');
       player.body.setVelocityY(JUMP * 0.6);
       this.jumpsLeft = this.maxJumps - 1;   // landing on an enemy gives the player a jump back
     } else {
@@ -343,11 +449,13 @@ class GameScene extends Phaser.Scene {
   collectCoin(player, coin) {
     coin.destroy();
     this.score += 1;
+    if (this.score > bestScore) { bestScore = this.score; saveBest(); }   // new personal best
+    sfx(this, 'coin');
     this.updateHud();
   }
 
   updateHud() {
-    this.scoreText.setText('Score: ' + this.score);
+    this.scoreText.setText('Score: ' + this.score + '    Best: ' + bestScore);
     this.levelText.setText('Level ' + (this.levelIndex + 1) + ' / ' + levels.length);
     // Full hearts for the ones we have, empty hearts for the ones we lost
     this.heartsText.setText('\u2665'.repeat(this.hearts) + '\u2661'.repeat(this.maxHearts - this.hearts));
@@ -361,6 +469,18 @@ class GameScene extends Phaser.Scene {
         if (Phaser.Input.Keyboard.JustDown(k) && this.menuChoices[i]) this.chooseUpgrade(this.menuChoices[i]);
       });
       return;
+    }
+
+    // Show whether sound is on
+    const soundLabel = muted ? 'Sound off (M)' : 'Sound on (M)';
+    if (this.soundText.text !== soundLabel) this.soundText.setText(soundLabel);
+
+    // After winning, Enter or Space plays again
+    if (this.gameWon) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.ENTER) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) {
+        this.scene.restart();
+        return;
+      }
     }
 
     const body = this.player.body;
@@ -381,6 +501,7 @@ class GameScene extends Phaser.Scene {
     if (jumpPressed && this.jumpsLeft > 0 && !this.gameWon) {
       body.setVelocityY(JUMP);
       this.jumpsLeft -= 1;
+      sfx(this, 'jump');
     }
 
     // 3b. Enemies walk back and forth between their patrol limits
@@ -405,6 +526,7 @@ class GameScene extends Phaser.Scene {
       if (this.levelDoneTimer === null) {
         this.levelDoneTimer = this.time.now;
         this.messageText.setText('Level complete!');
+        if (!levels[this.levelIndex].upgradeAfter && this.levelIndex + 1 < levels.length) sfx(this, 'level');
       } else if (this.time.now - this.levelDoneTimer > 1000) {
         if (levels[this.levelIndex].upgradeAfter && this.levelIndex + 1 < levels.length) {
           this.showUpgradeMenu();   // pick an upgrade, then the next level loads
@@ -412,7 +534,10 @@ class GameScene extends Phaser.Scene {
           this.loadLevel(this.levelIndex + 1);
         } else {
           this.gameWon = true;
-          this.messageText.setText('You win! Final score: ' + this.score + '. Refresh to play again.');
+          sfx(this, 'win');
+          const isNewBest = bestScore > this.startBest;
+          this.messageText.setText('You win! Final score: ' + this.score + (isNewBest ? '  - NEW BEST!' : '  (best: ' + bestScore + ')'));
+          this.showPlayAgain();
         }
       }
     }
@@ -427,7 +552,7 @@ new Phaser.Game({
   transparent: true,                                // lets our CSS sky color show through
   scale: { mode: Phaser.Scale.FIT },                // shrinks to fit small screens
   physics: { default: 'arcade', arcade: { gravity: { y: GRAVITY } } },
-  scene: GameScene,
+  scene: [MenuScene, GameScene],   // starts on the menu
 });
 </script>
 </body>
