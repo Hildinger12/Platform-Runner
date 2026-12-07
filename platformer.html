@@ -24,17 +24,61 @@ const keys = {};
 addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
 addEventListener('keyup',   e => { keys[e.code] = false; });
 
-// --- World: platforms are simple rectangles ---
-const platforms = [
-  {x:0,   y:330, w:640, h:30},   // ground
-  {x:120, y:260, w:110, h:14},
-  {x:290, y:200, w:110, h:14},
-  {x:450, y:140, w:130, h:14},
-  {x:30,  y:150, w:90,  h:14},
+// --- Levels: each level is a list of platforms, coins and a start position ---
+const levels = [
+  { // Level 1: the original
+    start: {x:40, y:280},
+    platforms: [
+      {x:0,   y:330, w:640, h:30},   // ground
+      {x:120, y:260, w:110, h:14},
+      {x:290, y:200, w:110, h:14},
+      {x:450, y:140, w:130, h:14},
+      {x:30,  y:150, w:90,  h:14},
+    ],
+    coins: [{x:160, y:230}, {x:330, y:170}, {x:500, y:110}, {x:70, y:120}, {x:560, y:300}],
+  },
+  { // Level 2: a pit in the ground - don't fall!
+    start: {x:40, y:280},
+    platforms: [
+      {x:0,   y:330, w:220, h:30},
+      {x:380, y:330, w:260, h:30},
+      {x:270, y:270, w:80,  h:14},   // stepping stone over the pit
+      {x:60,  y:240, w:90,  h:14},
+      {x:300, y:190, w:100, h:14},
+      {x:470, y:250, w:100, h:14},
+    ],
+    coins: [{x:100, y:210}, {x:310, y:240}, {x:350, y:160}, {x:520, y:220}, {x:600, y:300}],
+  },
+  { // Level 3: climb the tower
+    start: {x:20, y:280},
+    platforms: [
+      {x:0,   y:330, w:640, h:30},
+      {x:540, y:270, w:100, h:14},
+      {x:380, y:215, w:100, h:14},
+      {x:200, y:160, w:100, h:14},
+      {x:40,  y:105, w:100, h:14},
+      {x:240, y:60,  w:120, h:14},
+    ],
+    coins: [{x:590, y:240}, {x:430, y:185}, {x:250, y:130}, {x:90, y:75}, {x:300, y:30}],
+  },
 ];
-let coins = [
-  {x:160, y:230}, {x:330, y:170}, {x:500, y:110}, {x:70, y:120}, {x:560, y:300},
-].map(c => ({...c, taken:false}));
+
+let levelIndex = 0;
+let platforms = [];
+let coins = [];
+let levelDoneTimer = 0;   // counts frames after the last coin, before the next level loads
+let gameWon = false;
+
+function loadLevel(i) {
+  levelIndex = i;
+  platforms = levels[i].platforms;
+  coins = levels[i].coins.map(c => ({...c, taken:false}));   // fresh copy, nothing collected
+  player.x = levels[i].start.x;
+  player.y = levels[i].start.y;
+  player.vx = 0;
+  player.vy = 0;
+  levelDoneTimer = 0;
+}
 
 // --- Player ---
 const player = { x:40, y:280, w:24, h:32, vx:0, vy:0, onGround:false };
@@ -47,6 +91,8 @@ let score = 0;
 const MAX_JUMPS = 2;
 let jumpsLeft = MAX_JUMPS;
 let jumpWasHeld = false;   // lets us detect a fresh key press
+
+loadLevel(0);
 
 // Returns true if two rectangles overlap
 function overlap(a, b) {
@@ -94,13 +140,22 @@ function update() {
 
   // 6. Keep the player inside the screen; falling off the bottom respawns
   player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
-  if (player.y > canvas.height) { player.x = 40; player.y = 280; player.vy = 0; }
+  if (player.y > canvas.height) { player.x = levels[levelIndex].start.x; player.y = levels[levelIndex].start.y; player.vy = 0; }
 
   // 7. Collect coins
   for (const c of coins) {
     if (!c.taken && overlap(player, {x:c.x-8, y:c.y-8, w:16, h:16})) {
       c.taken = true;
       score += 1;   // add one point
+    }
+  }
+
+  // 8. All coins collected? Wait a moment, then load the next level (or win)
+  if (!gameWon && coins.every(c => c.taken)) {
+    levelDoneTimer += 1;
+    if (levelDoneTimer > 60) {   // about 1 second
+      if (levelIndex + 1 < levels.length) loadLevel(levelIndex + 1);
+      else gameWon = true;
     }
   }
 }
@@ -119,8 +174,10 @@ function draw() {
   const left = coins.filter(c => !c.taken).length;
   ctx.fillStyle = getComputedStyle(document.body).color;
   ctx.font = '16px system-ui';
-  ctx.fillText('Score: ' + score + ' / ' + coins.length, 12, 24);
-  if (left === 0) ctx.fillText('You win! Refresh to play again.', 12, 48);
+  ctx.fillText('Score: ' + score, 12, 24);
+  ctx.fillText('Level ' + (levelIndex + 1) + ' / ' + levels.length, 12, 46);
+  if (gameWon) ctx.fillText('You win! Final score: ' + score + '. Refresh to play again.', 12, 68);
+  else if (left === 0) ctx.fillText('Level complete!', 12, 68);
 }
 
 // --- Game loop: update, draw, repeat ~60 times a second ---
