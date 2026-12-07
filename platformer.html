@@ -444,16 +444,16 @@ const KEY_DROP_CHANCE = 0.3;   // chance that a squashed slime drops a (blue) ch
 const CHEST_POINTS = 10;       // points for opening the chest
 // available() says whether an upgrade makes sense right now; apply() does it.
 const UPGRADES = [
-  { name: 'More hearts',   desc: '+1 max heart (and fill it)',
+  { name: 'More hearts',   desc: '+1 max heart (and fill it)', suit: '\u2665',
     available: s => s.maxHearts < 6,
     apply: s => { s.maxHearts += 1; s.hearts += 1; } },
-  { name: 'Heal',          desc: 'Restore all lost hearts',
+  { name: 'Heal',          desc: 'Restore all lost hearts', suit: '\u2666',
     available: s => s.hearts < s.maxHearts,
     apply: s => { s.hearts = s.maxHearts; } },
-  { name: 'Extra jump',    desc: '+1 mid-air jump',
+  { name: 'Extra jump',    desc: '+1 mid-air jump', suit: '\u2660',
     available: s => s.maxJumps < 4,
     apply: s => { s.maxJumps += 1; } },
-  { name: 'Faster runner', desc: '+20% running speed',
+  { name: 'Faster runner', desc: '+20% running speed', suit: '\u2663',
     available: s => s.speed < BASE_SPEED * 1.6,
     apply: s => { s.speed = Math.round(s.speed * 1.2); } },
 ];
@@ -1335,19 +1335,45 @@ class GameScene extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height;
 
     objs.push(this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.75).setDepth(10));
-    objs.push(this.add.text(W / 2, 50, 'Level ' + (this.levelIndex + 1) + ' clear! Choose an upgrade',
+    objs.push(this.add.text(W / 2, 28, 'Level ' + (this.levelIndex + 1) + ' clear! Pick a card',
       { ...white, fontSize: '24px' }).setOrigin(0.5).setDepth(11));
 
     this.menuChoices = pool;
+    // Each upgrade is a playing card: rank number in the corners, a big suit in the middle,
+    // the name, then the description - all kept inside the card.
+    const CW = 150, CH = 232, CY = 190;
     pool.forEach((u, i) => {
       const x = W / (pool.length + 1) * (i + 1);
-      const card = this.add.rectangle(x, 205, 180, 150, 0x2b2b3a).setStrokeStyle(2, 0xffffff).setDepth(11);
+      const red = u.suit === '\u2665' || u.suit === '\u2666';
+      const ink = red ? '#c62828' : '#22222e';
+      const card = this.add.container(x, CY).setDepth(11);
+
+      const face = this.add.graphics();
+      face.fillStyle(0x000000, 0.35); face.fillRoundedRect(-CW / 2 + 4, -CH / 2 + 5, CW, CH, 12);   // soft shadow
+      face.fillStyle(0xfff8e7, 1);    face.fillRoundedRect(-CW / 2, -CH / 2, CW, CH, 12);            // cream card
+      face.lineStyle(3, 0x22222e, 1); face.strokeRoundedRect(-CW / 2, -CH / 2, CW, CH, 12);
+      face.lineStyle(1, red ? 0xc62828 : 0x22222e, 0.35); face.strokeRoundedRect(-CW / 2 + 7, -CH / 2 + 7, CW - 14, CH - 14, 8);   // inner border
+      card.add(face);
+
+      const corner = (cx, cy, flip) => {
+        const t = this.add.text(cx, cy, String(i + 1) + '\n' + u.suit, { fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: ink, align: 'center', lineSpacing: -2 }).setOrigin(0.5);
+        if (flip) t.setAngle(180);
+        card.add(t);
+      };
+      corner(-CW / 2 + 22, -CH / 2 + 26, false);
+      corner(CW / 2 - 22, CH / 2 - 26, true);
+
+      card.add(this.add.text(0, -58, u.suit, { fontFamily: 'Georgia, serif', fontSize: '52px', color: ink }).setOrigin(0.5));
+      card.add(this.add.text(0, -4, u.name, { fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: ink, align: 'center', wordWrap: { width: CW - 56 } }).setOrigin(0.5));
+      card.add(this.add.text(0, 44, u.desc, { fontFamily: 'system-ui, sans-serif', fontSize: '13px', color: '#33333f', align: 'center', wordWrap: { width: CW - 50 } }).setOrigin(0.5, 0.5));
+
+      card.setSize(CW, CH);
       card.setInteractive({ useHandCursor: true });
+      card.on('pointerover', () => this.tweens.add({ targets: card, y: CY - 10, duration: 120 }));   // the card lifts when you point at it
+      card.on('pointerout',  () => this.tweens.add({ targets: card, y: CY, duration: 120 }));
       card.on('pointerdown', () => this.chooseUpgrade(u));
       objs.push(card);
-      objs.push(this.add.text(x, 165, u.name, { ...white, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5).setDepth(12));
-      objs.push(this.add.text(x, 205, u.desc, { ...white, fontSize: '15px', align: 'center', wordWrap: { width: 160 } }).setOrigin(0.5).setDepth(12));
-      objs.push(this.add.text(x, 262, 'Press ' + (i + 1) + ' or click', { ...white, fontSize: '13px', color: '#bbbbbb' }).setOrigin(0.5).setDepth(12));
+      objs.push(this.add.text(x, CY + CH / 2 + 18, 'Press ' + (i + 1) + ' or click', { ...white, fontSize: '13px', color: '#bbbbbb' }).setOrigin(0.5).setDepth(12));
     });
   }
 
