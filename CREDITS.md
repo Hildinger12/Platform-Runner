@@ -7,3 +7,4 @@
   https://spritepilot.com/free-game-assets (license text in `assets/pickups/LICENSE.txt`)
 - **Phaser** - the open source game framework (MIT license), loaded from a CDN. https://phaser.io
 - **Sound effects** - generated in code with the browser's Web Audio, so there are no sound files.
+- **Slime enemy sprites** - original pixel art drawn with code (`tools/make_slime.py`), made for this game. No outside art was used.

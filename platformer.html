@@ -301,6 +301,8 @@ const UPGRADE_EVERY = 5;
 
 // Bonus pickups. Each run, every pickup below is placed in a RANDOM level (after level 1),
 // at a random spot on a random platform. Change the numbers to get more or fewer of them.
+const SLIME_LOOKS = ['purple', 'green', 'red'];   // enemies get a random one of these
+
 const PICKUPS_PER_RUN = { gem: 2, star: 1, potion: 2 };
 const GEM_POINTS = 5;
 const STAR_SECONDS = 8;
@@ -485,6 +487,12 @@ class MenuScene extends Phaser.Scene {
     // Heart pickup: 5 frames, used for the hearts in the top-right corner
     this.load.spritesheet('heart', 'assets/pickups/32px/heart-32px_strip5.png', { frameWidth: 32, frameHeight: 32 });
 
+    // Slime enemies in three looks (original art, drawn by tools/make_slime.py).
+    // Each strip is 10 frames of 32 x 32: 6 walking frames, then 4 squashed frames.
+    for (const look of SLIME_LOOKS) {
+      this.load.spritesheet('slime-' + look, 'assets/enemies/slime-' + look + '.png', { frameWidth: 32, frameHeight: 32 });
+    }
+
     // Moving platform: 8 animated frames, each 32 x 8 pixels
     this.load.spritesheet('mover', 'assets/pixel-adventure/platforms/brown-on.png', { frameWidth: 32, frameHeight: 8 });
 
@@ -509,6 +517,16 @@ class MenuScene extends Phaser.Scene {
       make('pink-jump',   'pink-jump',        1,  -1);   // 1 frame
       make('pink-fall',   'pink-fall',        1,  -1);   // 1 frame
       make('pink-double', 'pink-double-jump', 18, 0);    // 6 frames, plays once (0 = no repeat)
+    }
+
+    for (const look of SLIME_LOOKS) {
+      const key = 'slime-' + look;
+      if (!this.textures.exists(key)) continue;
+      this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists(key + '-walk')) {
+        this.anims.create({ key: key + '-walk',   frames: this.anims.generateFrameNumbers(key, { start: 0, end: 5 }), frameRate: 9,  repeat: -1 });
+        this.anims.create({ key: key + '-squash', frames: this.anims.generateFrameNumbers(key, { start: 6, end: 9 }), frameRate: 16, repeat: 0 });
+      }
     }
 
     if (this.textures.exists('mover')) {
@@ -800,8 +818,20 @@ class GameScene extends Phaser.Scene {
     }
 
     for (const e of (level.enemies || [])) {
-      const enemy = this.add.rectangle(e.x, e.y, 28, 24, 0x6a1b9a);
-      this.enemies.add(enemy);
+      const look = Phaser.Utils.Array.GetRandom(SLIME_LOOKS);   // a random color for each enemy
+      let enemy;
+      if (this.textures.exists('slime-' + look)) {
+        // The picture is 32 x 32 with the slime sitting on its bottom edge, so move it up 4 pixels
+        // to rest on the platform (e.y is the center of the old 24-pixel-tall box)
+        enemy = this.add.sprite(e.x, e.y - 4, 'slime-' + look).play('slime-' + look + '-walk');
+        enemy.look = look;
+        this.enemies.add(enemy);
+        enemy.body.setSize(26, 20);      // the touchable area is a bit smaller than the picture
+        enemy.body.setOffset(3, 12);     // ...and sits at the bottom of it, where the slime is
+      } else {
+        enemy = this.add.rectangle(e.x, e.y, 28, 24, 0x6a1b9a);   // backup if the pictures didn't load
+        this.enemies.add(enemy);
+      }
       enemy.body.setAllowGravity(false);
       enemy.body.setImmovable(true);
       enemy.body.setVelocityX(e.speed);
@@ -988,17 +1018,31 @@ class GameScene extends Phaser.Scene {
     }
   }
 
-  touchEnemy(player, enemy) {
-    if (this.time.now < this.invincibleUntil) {   // star power: just walk through enemies
+  // Defeat an enemy: it squashes flat and then disappears (it can't hurt anyone while it does)
+  killEnemy(enemy) {
+    if (enemy.dying) return;
+    enemy.dying = true;
+    enemy.body.enable = false;               // no more collisions
+    if (enemy.look) {
+      enemy.play('slime-' + enemy.look + '-squash');
+      enemy.once('animationcomplete', () => enemy.destroy());
+    } else {
       enemy.destroy();
+    }
+  }
+
+  touchEnemy(player, enemy) {
+    if (enemy.dying) return;
+    if (this.time.now < this.invincibleUntil) {   // star power: just walk through enemies
+      this.killEnemy(enemy);
       sfx(this, 'stomp');
       return;
     }
     const falling = player.body.velocity.y > 0;
     const fromAbove = player.body.bottom - enemy.body.top < 20;
     if (falling && fromAbove) {
-      // Stomp! Remove the enemy and bounce the player upward
-      enemy.destroy();
+      // Stomp! Squash the enemy and bounce the player upward
+      this.killEnemy(enemy);
       sfx(this, 'stomp');
       player.body.setVelocityY(JUMP * 0.6);
       this.jumpsLeft = this.maxJumps - 1;   // landing on an enemy gives the player a jump back
@@ -1141,9 +1185,11 @@ class GameScene extends Phaser.Scene {
 
     // 3b. Enemies walk back and forth between their patrol limits
     for (const enemy of this.enemies.getChildren()) {
+      if (enemy.dying) continue;
       const p = enemy.patrol;
       if (enemy.x <= p.minX) enemy.body.setVelocityX(p.speed);
       else if (enemy.x >= p.maxX) enemy.body.setVelocityX(-p.speed);
+      if (enemy.look) enemy.setFlipX(enemy.body.velocity.x < 0);   // face the way it walks
     }
 
     // 3c. An enemy ran into us: lose a heart
