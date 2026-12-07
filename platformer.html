@@ -199,6 +199,16 @@ function saveBest() {
 let muted = false;
 addEventListener('keydown', e => { if (e.code === 'KeyM') muted = !muted; });
 
+// ---------------------------------------------------------------
+// Touch detection: show the on-screen buttons on phones, or as soon as a finger
+// touches the screen (this also covers touch-screen laptops). Using the keyboard
+// hides them again. Add ?touch to the page address to always show them.
+// ---------------------------------------------------------------
+const forceTouchButtons = location.search.includes('touch');
+let usingTouch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);   // true on phones/tablets
+addEventListener('pointerdown', e => { if (e.pointerType === 'touch') usingTouch = true; }, true);
+addEventListener('keydown', e => { if (e.code !== 'KeyM') usingTouch = false; });
+
 const SFX = {
   jump:   [{ f: 300, to: 620, d: 0.14, type: 'square', v: 0.07 }],
   coin:   [{ f: 988, d: 0.07, type: 'square', v: 0.06 }, { f: 1319, t: 0.07, d: 0.14, type: 'square', v: 0.06 }],
@@ -325,15 +335,16 @@ class GameScene extends Phaser.Scene {
   // On-screen buttons for phones and tablets (add ?touch=1 to the page address to see them on a computer)
   createTouchControls() {
     this.touch = { left: false, right: false, jumpQueued: false };
-    const hasTouch = this.sys.game.device.input.touch || location.search.includes('touch');
-    if (!hasTouch) return;
+    this.touchObjs = [];          // every piece of the buttons, so we can show/hide them together
+    this.touchShown = null;
 
     this.input.addPointer(2);   // allow 3 fingers at once: move + jump together
 
     const makeButton = (x, y, label, onDown, onUp) => {
       const circle = this.add.circle(x, y, 32, 0xffffff, 0.28).setStrokeStyle(2, 0xffffff, 0.7).setDepth(20);
-      this.add.text(x, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: '26px', color: '#ffffff', fontStyle: 'bold' })
+      const text = this.add.text(x, y, label, { fontFamily: 'system-ui, sans-serif', fontSize: '26px', color: '#ffffff', fontStyle: 'bold' })
         .setOrigin(0.5).setDepth(21);
+      this.touchObjs.push(circle, text);
       circle.setInteractive();
       circle.on('pointerdown', () => { circle.setFillStyle(0xffffff, 0.5); onDown(); });
       const release = () => { circle.setFillStyle(0xffffff, 0.28); if (onUp) onUp(); };
@@ -346,6 +357,15 @@ class GameScene extends Phaser.Scene {
     makeButton(48,  H - 44, '\u25C0', () => { this.touch.left = true; },  () => { this.touch.left = false; });
     makeButton(122, H - 44, '\u25B6', () => { this.touch.right = true; }, () => { this.touch.right = false; });
     makeButton(W - 48, H - 44, '\u25B2', () => { this.touch.jumpQueued = true; });
+  }
+
+  // Called every frame: show the buttons only while a finger (not a keyboard) is in use
+  syncTouchButtons() {
+    const show = forceTouchButtons || usingTouch;
+    if (show === this.touchShown) return;
+    this.touchShown = show;
+    this.touchObjs.forEach(o => o.setVisible(show));
+    if (!show) { this.touch.left = false; this.touch.right = false; }   // don't leave a button "stuck" on
   }
 
   loadLevel(i) {
@@ -490,6 +510,8 @@ class GameScene extends Phaser.Scene {
   }
 
   update() {
+    this.syncTouchButtons();
+
     // While the upgrade menu is open, only listen for the 1/2/3 keys
     if (this.menuOpen) {
       const keyList = [this.keys.ONE, this.keys.TWO, this.keys.THREE];
