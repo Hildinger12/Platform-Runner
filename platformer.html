@@ -711,20 +711,25 @@ class GameScene extends Phaser.Scene {
     const kind = this.pickupPlan[this.levelIndex];
     if (!kind || !this.textures.exists(kind)) return;
     const start = level.start;
+    let best = null;   // the best spot found so far: { x, y, score }
     for (let tries = 0; tries < 60; tries++) {
       const plat = Phaser.Utils.Array.GetRandom(level.platforms);
       if (plat.w < 50) continue;
       const x = Phaser.Math.Between(plat.x + 20, plat.x + plat.w - 20);
       const y = plat.y - 18;   // hovering just above the platform's top
-      const nearCoin = level.coins.some(c => Phaser.Math.Distance.Between(c.x, c.y, x, y) < 40);
-      const nearStart = Phaser.Math.Distance.Between(start.x + 12, start.y + 16, x, y) < 90;
-      if (nearCoin || nearStart) continue;
-      const item = this.add.sprite(x, y, kind).play(kind + '-anim');
-      item.kind = kind;
-      this.pickups.add(item);
-      item.body.setSize(22, 22);
-      return;
+      // Score the spot: 1 or more means "far enough" from every coin and from where the player starts
+      const coinDist = Math.min(...level.coins.map(c => Phaser.Math.Distance.Between(c.x, c.y, x, y)));
+      const startDist = Phaser.Math.Distance.Between(start.x + 12, start.y + 16, x, y);
+      const score = Math.min(coinDist / 40, startDist / 90);
+      if (!best || score > best.score) best = { x, y, score };
+      if (score >= 1) break;   // good enough: stop looking
     }
+    if (!best) return;
+    // In crowded levels no spot is perfectly clear, so we use the best one we found
+    const item = this.add.sprite(best.x, best.y, kind).play(kind + '-anim');
+    item.kind = kind;
+    this.pickups.add(item);
+    item.body.setSize(22, 22);
   }
 
   collectPickup(player, item) {
