@@ -1,0 +1,9 @@
+# Credits
+
+- **Pink Man character sprites** - "Pixel Adventure 1" by Pixel Frog.
+  https://pixelfrog-assets.itch.io/pixel-adventure-1
+  The itch.io page lists the license as CC0 1.0. The OpenGameArt page lists CC-BY 4.0, so credit is given here to be safe.
+- **Pickups pack (coin sprite and the other pickups)** - SpritePilot Pickups Pack, CC0 1.0.
+  https://spritepilot.com/free-game-assets (license text in `assets/pickups/LICENSE.txt`)
+- **Phaser** - the open source game framework (MIT license), loaded from a CDN. https://phaser.io
+- **Sound effects** - generated in code with the browser's Web Audio, so there are no sound files.

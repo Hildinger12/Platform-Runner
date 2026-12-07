@@ -254,9 +254,30 @@ class MenuScene extends Phaser.Scene {
   // A "spritesheet" is a strip of animation frames; each frame here is 32 x 32 pixels.
   preload() {
     this.load.spritesheet('coin', 'assets/pickups/32px/coin-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
+
+    // Pink Man: one strip of 32 x 32 frames per action
+    const pink = 'assets/pixel-adventure/pink-man/';
+    for (const name of ['idle', 'run', 'jump', 'fall', 'double-jump']) {
+      this.load.spritesheet('pink-' + name, pink + name + '.png', { frameWidth: 32, frameHeight: 32 });
+    }
   }
 
   create() {
+    // Pink Man animations (frame counts = strip width / 32). Each key is a name we use later with play().
+    if (this.textures.exists('pink-idle')) {
+      const make = (key, sheet, frameRate, repeat) => {
+        this.textures.get(sheet).setFilter(Phaser.Textures.FilterMode.NEAREST);
+        if (!this.anims.exists(key)) {
+          this.anims.create({ key, frames: this.anims.generateFrameNumbers(sheet), frameRate, repeat });
+        }
+      };
+      make('pink-idle',   'pink-idle',        14, -1);   // 11 frames, loops
+      make('pink-run',    'pink-run',         22, -1);   // 12 frames, loops
+      make('pink-jump',   'pink-jump',        1,  -1);   // 1 frame
+      make('pink-fall',   'pink-fall',        1,  -1);   // 1 frame
+      make('pink-double', 'pink-double-jump', 18, 0);    // 6 frames, plays once (0 = no repeat)
+    }
+
     // Keep the pixel art crisp, and build the spinning-coin animation (8 frames, 10 per second)
     if (this.textures.exists('coin')) {
       this.textures.get('coin').setFilter(Phaser.Textures.FilterMode.NEAREST);
@@ -320,10 +341,21 @@ class GameScene extends Phaser.Scene {
     this.enemies = this.physics.add.group({ allowGravity: false, immovable: true });
     this.pendingHit = false;   // set when an enemy touches us; handled safely in update()
 
-    // The player is a red rectangle with a physics body
-    this.player = this.add.rectangle(0, 0, 24, 32, 0xd9483b);
-    this.physics.add.existing(this.player);
+    // The player is the Pink Man sprite (or a red rectangle if the pictures didn't load)
+    this.hasSprite = this.textures.exists('pink-idle');
+    if (this.hasSprite) {
+      this.player = this.physics.add.sprite(0, 0, 'pink-idle');
+      // The picture is 32 x 32, but the character itself is about 21 x 27 pixels.
+      // Shrink the physics body to match, and line its feet up with the bottom of the picture.
+      this.player.body.setSize(20, 27);
+      this.player.body.setOffset(6, 5);
+    } else {
+      this.player = this.add.rectangle(0, 0, 24, 32, 0xd9483b);
+      this.physics.add.existing(this.player);
+    }
+    this.player.setDepth(5);   // draw the player in front of platforms and coins
     this.player.body.setCollideWorldBounds(true);
+    this.doubleJumpUntil = 0;   // time until which the double-jump animation plays
 
     // Collisions: stop the player on platforms; call collectCoin when touching a coin
     this.physics.add.collider(this.player, this.platforms);
@@ -577,9 +609,21 @@ class GameScene extends Phaser.Scene {
       this.touch.jumpQueued;
     this.touch.jumpQueued = false;   // a tap counts once
     if (jumpPressed && this.jumpsLeft > 0 && !this.gameWon) {
+      if (!(body.blocked.down || body.touching.down)) this.doubleJumpUntil = this.time.now + 330;   // jumped in mid-air
       body.setVelocityY(JUMP);
       this.jumpsLeft -= 1;
       sfx(this, 'jump');
+    }
+
+    // 3a. Pick the Pink Man animation: face the way we run, and match what we're doing
+    if (this.hasSprite) {
+      if (left) this.player.setFlipX(true);
+      else if (right) this.player.setFlipX(false);
+      const grounded = body.blocked.down || body.touching.down;
+      let anim;
+      if (!grounded) anim = this.time.now < this.doubleJumpUntil ? 'pink-double' : (body.velocity.y < 0 ? 'pink-jump' : 'pink-fall');
+      else anim = (left || right) ? 'pink-run' : 'pink-idle';
+      this.player.play(anim, true);   // true = don't restart it if it's already playing
     }
 
     // 3b. Enemies walk back and forth between their patrol limits
