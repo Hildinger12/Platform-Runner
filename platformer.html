@@ -40,6 +40,9 @@ let coins = [
 const player = { x:40, y:280, w:24, h:32, vx:0, vy:0, onGround:false };
 const GRAVITY = 0.6, SPEED = 3.2, JUMP = -11.5;
 
+// --- Score: goes up by 1 every time a coin is collected ---
+let score = 0;
+
 // Returns true if two rectangles overlap
 function overlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -86,7 +89,10 @@ function update() {
 
   // 7. Collect coins
   for (const c of coins) {
-    if (!c.taken && overlap(player, {x:c.x-8, y:c.y-8, w:16, h:16})) c.taken = true;
+    if (!c.taken && overlap(player, {x:c.x-8, y:c.y-8, w:16, h:16})) {
+      c.taken = true;
+      score += 1;   // add one point
+    }
   }
 }
 
@@ -104,7 +110,8 @@ function draw() {
   const left = coins.filter(c => !c.taken).length;
   ctx.fillStyle = getComputedStyle(document.body).color;
   ctx.font = '16px system-ui';
-  ctx.fillText(left ? 'Coins left: ' + left : 'You win! Refresh to play again.', 12, 24);
+  ctx.fillText('Score: ' + score + ' / ' + coins.length, 12, 24);
+  if (left === 0) ctx.fillText('You win! Refresh to play again.', 12, 48);
 }
 
 // --- Game loop: update, draw, repeat ~60 times a second ---
