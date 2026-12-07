@@ -248,6 +248,12 @@ const BASE_HEARTS = 3;
 
 // Upgrades offered after every UPGRADE_EVERY levels you finish (see the update() function).
 const UPGRADE_EVERY = 5;
+
+// Bonus pickups. Each run, every pickup below is placed in a RANDOM level (after level 1),
+// at a random spot on a random platform. Change the numbers to get more or fewer of them.
+const PICKUPS_PER_RUN = { gem: 2, star: 1, potion: 2 };
+const GEM_POINTS = 5;
+const STAR_SECONDS = 8;
 // available() says whether an upgrade makes sense right now; apply() does it.
 const UPGRADES = [
   { name: 'More hearts',   desc: '+1 max heart (and fill it)',
@@ -300,6 +306,9 @@ const SFX = {
   level:  [{ f: 523, d: 0.1, v: 0.08 }, { f: 659, t: 0.1, d: 0.1, v: 0.08 }, { f: 784, t: 0.2, d: 0.2, v: 0.08 }],
   pick:   [{ f: 660, d: 0.08, type: 'square', v: 0.07 }, { f: 880, t: 0.08, d: 0.16, type: 'square', v: 0.07 }],
   start:  [{ f: 392, d: 0.1, v: 0.08 }, { f: 523, t: 0.1, d: 0.1, v: 0.08 }, { f: 659, t: 0.2, d: 0.1, v: 0.08 }, { f: 784, t: 0.3, d: 0.25, v: 0.08 }],
+  gem:    [{ f: 1047, d: 0.06, type: 'square', v: 0.06 }, { f: 1319, t: 0.06, d: 0.06, type: 'square', v: 0.06 }, { f: 1568, t: 0.12, d: 0.06, type: 'square', v: 0.06 }, { f: 2093, t: 0.18, d: 0.18, type: 'square', v: 0.06 }],
+  star:   [{ f: 392, d: 0.08, v: 0.08 }, { f: 523, t: 0.08, d: 0.08, v: 0.08 }, { f: 659, t: 0.16, d: 0.08, v: 0.08 }, { f: 784, t: 0.24, d: 0.08, v: 0.08 }, { f: 1047, t: 0.32, d: 0.3, v: 0.08 }],
+  potion: [{ f: 440, to: 880, d: 0.3, type: 'sine', v: 0.12 }],
   win:    [{ f: 523, d: 0.15, v: 0.08 }, { f: 659, t: 0.15, d: 0.15, v: 0.08 }, { f: 784, t: 0.3, d: 0.15, v: 0.08 }, { f: 1047, t: 0.45, d: 0.4, v: 0.08 }],
 };
 
@@ -338,6 +347,11 @@ class MenuScene extends Phaser.Scene {
   preload() {
     this.load.spritesheet('coin', 'assets/pickups/32px/coin-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
 
+    // Bonus pickups from the same pack: gem (8 frames), star (10), potion (8)
+    this.load.spritesheet('gem',    'assets/pickups/32px/gem-32px_strip8.png',    { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet('star',   'assets/pickups/32px/star-32px_strip10.png',  { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet('potion', 'assets/pickups/32px/potion-32px_strip8.png', { frameWidth: 32, frameHeight: 32 });
+
     // Heart pickup: 5 frames, used for the hearts in the top-right corner
     this.load.spritesheet('heart', 'assets/pickups/32px/heart-32px_strip5.png', { frameWidth: 32, frameHeight: 32 });
 
@@ -362,6 +376,15 @@ class MenuScene extends Phaser.Scene {
       make('pink-jump',   'pink-jump',        1,  -1);   // 1 frame
       make('pink-fall',   'pink-fall',        1,  -1);   // 1 frame
       make('pink-double', 'pink-double-jump', 18, 0);    // 6 frames, plays once (0 = no repeat)
+    }
+
+    // Looping animations for the bonus pickups
+    for (const [key, frames, fps] of [['gem', 8, 10], ['star', 10, 10], ['potion', 8, 8]]) {
+      if (!this.textures.exists(key)) continue;
+      this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      if (!this.anims.exists(key + '-anim')) {
+        this.anims.create({ key: key + '-anim', frames: this.anims.generateFrameNumbers(key, { start: 0, end: frames - 1 }), frameRate: fps, repeat: -1 });
+      }
     }
 
     // Beating-heart animation (5 frames, 8 per second)
@@ -433,6 +456,7 @@ class GameScene extends Phaser.Scene {
     this.platforms = this.physics.add.staticGroup();
     this.coins = this.physics.add.staticGroup();
     this.enemies = this.physics.add.group({ allowGravity: false, immovable: true });
+    this.pickups = this.physics.add.staticGroup();   // gems, stars and potions
     this.pendingHit = false;   // set when an enemy touches us; handled safely in update()
 
     // The player is the Pink Man sprite (or a red rectangle if the pictures didn't load)
@@ -455,6 +479,7 @@ class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.platforms);
     this.physics.add.overlap(this.player, this.coins, this.collectCoin, null, this);
     this.physics.add.overlap(this.player, this.enemies, this.touchEnemy, null, this);
+    this.physics.add.overlap(this.player, this.pickups, this.collectPickup, null, this);
 
     // Keyboard
     this.cursors = this.input.keyboard.createCursorKeys();
@@ -467,6 +492,7 @@ class GameScene extends Phaser.Scene {
     this.scoreText = this.add.text(12, 8, '', style);
     this.levelText = this.add.text(12, 30, '', style);
     this.messageText = this.add.text(12, 52, '', style);
+    this.starText = this.add.text(12, 74, '', { ...style, color: '#ffd54a' });
     // Hearts sit in the top-right corner (origin 1,0 means "anchor at the text's top-right")
     this.hasHeartSprites = this.textures.exists('heart');
     this.heartSprites = [];
@@ -547,6 +573,7 @@ class GameScene extends Phaser.Scene {
     // Remove the old level's objects, then build the new ones
     this.platforms.clear(true, true);
     this.coins.clear(true, true);
+    this.pickups.clear(true, true);
     this.enemies.clear(true, true);
     this.pendingHit = false;
 
@@ -575,6 +602,8 @@ class GameScene extends Phaser.Scene {
       enemy.body.setVelocityX(e.speed);
       enemy.patrol = e;   // remember this enemy's patrol range and speed
     }
+
+    this.spawnPickups(level);
 
     this.respawn();
     this.levelDoneTimer = null;
@@ -607,6 +636,15 @@ class GameScene extends Phaser.Scene {
     // this.order holds positions in the `levels` list, e.g. [0, 7, 3, 10, ...]
     const rest = Phaser.Utils.Array.Shuffle(levels.map((l, i) => i).slice(1));
     this.order = [0, ...rest];
+
+    // Pickup plan for this run: pick random positions (never the first level) and give each a pickup.
+    // this.pickupPlan looks like { 3: 'gem', 6: 'potion', 9: 'star', ... }  (position -> kind)
+    this.pickupPlan = {};
+    const positions = Phaser.Utils.Array.Shuffle(levels.map((l, i) => i).slice(1));
+    for (const [kind, count] of Object.entries(PICKUPS_PER_RUN)) {
+      for (let n = 0; n < count && positions.length > 0; n++) this.pickupPlan[positions.pop()] = kind;
+    }
+    this.invincibleUntil = 0;
     // Everything that upgrades can change goes back to its starting value
     this.score = 0;
     this.maxHearts = BASE_HEARTS;
@@ -668,7 +706,59 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // Put this level's planned pickup (if any) on a random platform, away from coins and the start
+  spawnPickups(level) {
+    const kind = this.pickupPlan[this.levelIndex];
+    if (!kind || !this.textures.exists(kind)) return;
+    const start = level.start;
+    for (let tries = 0; tries < 60; tries++) {
+      const plat = Phaser.Utils.Array.GetRandom(level.platforms);
+      if (plat.w < 50) continue;
+      const x = Phaser.Math.Between(plat.x + 20, plat.x + plat.w - 20);
+      const y = plat.y - 18;   // hovering just above the platform's top
+      const nearCoin = level.coins.some(c => Phaser.Math.Distance.Between(c.x, c.y, x, y) < 40);
+      const nearStart = Phaser.Math.Distance.Between(start.x + 12, start.y + 16, x, y) < 90;
+      if (nearCoin || nearStart) continue;
+      const item = this.add.sprite(x, y, kind).play(kind + '-anim');
+      item.kind = kind;
+      this.pickups.add(item);
+      item.body.setSize(22, 22);
+      return;
+    }
+  }
+
+  collectPickup(player, item) {
+    const kind = item.kind;
+    const x = item.x, y = item.y;
+    item.destroy();
+    let label = '';
+    if (kind === 'gem') {
+      this.score += GEM_POINTS;
+      if (this.score > bestScore) { bestScore = this.score; saveBest(); }
+      this.updateHud();
+      sfx(this, 'gem');
+      label = '+' + GEM_POINTS;
+    } else if (kind === 'star') {
+      this.invincibleUntil = this.time.now + STAR_SECONDS * 1000;
+      sfx(this, 'star');
+      label = 'Invincible!';
+    } else if (kind === 'potion') {
+      if (this.hearts < this.maxHearts) { this.hearts += 1; label = '+1 heart'; }
+      else { this.score += 2; label = '+2'; }   // already at full health: small bonus instead
+      this.updateHud();
+      sfx(this, 'potion');
+    }
+    // A little message that floats up and fades away
+    const t = this.add.text(x, y - 10, label, { fontFamily: 'system-ui, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5).setDepth(15);
+    this.tweens.add({ targets: t, y: t.y - 28, alpha: 0, duration: 800, onComplete: () => t.destroy() });
+  }
+
   touchEnemy(player, enemy) {
+    if (this.time.now < this.invincibleUntil) {   // star power: just walk through enemies
+      enemy.destroy();
+      sfx(this, 'stomp');
+      return;
+    }
     const falling = player.body.velocity.y > 0;
     const fromAbove = player.body.bottom - enemy.body.top < 20;
     if (falling && fromAbove) {
@@ -765,6 +855,16 @@ class GameScene extends Phaser.Scene {
       body.setVelocityY(JUMP);
       this.jumpsLeft -= 1;
       sfx(this, 'jump');
+    }
+
+    // 2b. Star power: the player flashes while invincible, with a countdown on screen
+    const starLeft = this.invincibleUntil - this.time.now;
+    if (starLeft > 0) {
+      this.player.setAlpha(Math.floor(this.time.now / 90) % 2 ? 0.5 : 1);
+      this.starText.setText('Star power: ' + Math.ceil(starLeft / 1000) + 's');
+    } else if (this.starText.text !== '') {
+      this.player.setAlpha(1);
+      this.starText.setText('');
     }
 
     // 3a. Pick the Pink Man animation: face the way we run, and match what we're doing
