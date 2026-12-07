@@ -3,28 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Simple Platformer</title>
+<title>Simple Platformer (Phaser)</title>
 <style>
   :root { --bg:#f4f4f0; --fg:#222; --sky:#cfe8ff; box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#1c1c1e; --fg:#eee; --sky:#1d2b44; } }
   html, body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,sans-serif; text-align:center; }
-  canvas { background:var(--sky); max-width:100%; border-radius:8px; margin-top:12px; touch-action:none; }
+  #game { width:min(100%, 640px); margin:12px auto 0; }
+  canvas { background:var(--sky); border-radius:8px; touch-action:none; }
   p { margin:8px; font-size:14px; }
 </style>
+<!-- Phaser is loaded from a CDN so this page also works on GitHub Pages -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/4.2.1/phaser.min.js"></script>
 </head>
 <body>
-<canvas id="game" width="640" height="360"></canvas>
-<p>Arrow keys or A/D to move, Space or W to jump. Collect all the coins!</p>
+<div id="game"></div>
+<p>Arrow keys or A/D to move, Space or W or Up to jump (press again in mid-air for a double jump). Collect all the coins!</p>
 <script>
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-
-// --- Input: remember which keys are held down ---
-const keys = {};
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
-addEventListener('keyup',   e => { keys[e.code] = false; });
-
-// --- Levels: each level is a list of platforms, coins and a start position ---
+// ---------------------------------------------------------------
+// Levels: each level is a list of platforms, coins and a start position.
+// (Same data as before - only the engine underneath changed.)
+// ---------------------------------------------------------------
 const levels = [
   { // Level 1: the original
     start: {x:40, y:280},
@@ -63,126 +61,145 @@ const levels = [
   },
 ];
 
-let levelIndex = 0;
-let platforms = [];
-let coins = [];
-let levelDoneTimer = 0;   // counts frames after the last coin, before the next level loads
-let gameWon = false;
-
-function loadLevel(i) {
-  levelIndex = i;
-  platforms = levels[i].platforms;
-  coins = levels[i].coins.map(c => ({...c, taken:false}));   // fresh copy, nothing collected
-  player.x = levels[i].start.x;
-  player.y = levels[i].start.y;
-  player.vx = 0;
-  player.vy = 0;
-  levelDoneTimer = 0;
-}
-
-// --- Player ---
-const player = { x:40, y:280, w:24, h:32, vx:0, vy:0, onGround:false };
-const GRAVITY = 0.6, SPEED = 3.2, JUMP = -11.5;
-
-// --- Score: goes up by 1 every time a coin is collected ---
-let score = 0;
-
-// --- Double jump: how many jumps are allowed before touching the ground ---
+// Same feel as the old hand-made version, converted from "per frame" to "per second"
+// (Phaser's physics works in pixels per second, and we run at 60 frames per second).
+const GRAVITY   = 2160;   // was 0.6 per frame
+const SPEED     = 192;    // was 3.2 per frame
+const JUMP      = -690;   // was -11.5 per frame
 const MAX_JUMPS = 2;
-let jumpsLeft = MAX_JUMPS;
-let jumpWasHeld = false;   // lets us detect a fresh key press
 
-loadLevel(0);
+class GameScene extends Phaser.Scene {
+  constructor() { super('game'); }
 
-// Returns true if two rectangles overlap
-function overlap(a, b) {
-  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  create() {
+    this.levelIndex = 0;
+    this.score = 0;
+    this.jumpsLeft = MAX_JUMPS;
+    this.gameWon = false;
+    this.levelDoneTimer = null;
+
+    // Let the player fall off the bottom of the screen (we respawn them ourselves)
+    this.physics.world.setBoundsCollision(true, true, false, false);
+
+    // Groups hold many objects of one kind. "Static" means they never move.
+    this.platforms = this.physics.add.staticGroup();
+    this.coins = this.physics.add.staticGroup();
+
+    // The player is a red rectangle with a physics body
+    this.player = this.add.rectangle(0, 0, 24, 32, 0xd9483b);
+    this.physics.add.existing(this.player);
+    this.player.body.setCollideWorldBounds(true);
+
+    // Collisions: stop the player on platforms; call collectCoin when touching a coin
+    this.physics.add.collider(this.player, this.platforms);
+    this.physics.add.overlap(this.player, this.coins, this.collectCoin, null, this);
+
+    // Keyboard
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.keys = this.input.keyboard.addKeys('W,A,D,SPACE');
+
+    // On-screen text
+    const textColor = getComputedStyle(document.body).color;
+    const style = { fontFamily: 'system-ui, sans-serif', fontSize: '16px', color: textColor };
+    this.scoreText = this.add.text(12, 8, '', style);
+    this.levelText = this.add.text(12, 30, '', style);
+    this.messageText = this.add.text(12, 52, '', style);
+
+    this.loadLevel(0);
+  }
+
+  loadLevel(i) {
+    this.levelIndex = i;
+    const level = levels[i];
+
+    // Remove the old level's objects, then build the new ones
+    this.platforms.clear(true, true);
+    this.coins.clear(true, true);
+
+    for (const p of level.platforms) {
+      // Phaser positions rectangles by their CENTER, so add half the width/height
+      const r = this.add.rectangle(p.x + p.w / 2, p.y + p.h / 2, p.w, p.h, 0x5a8f4e);
+      this.platforms.add(r);
+    }
+    for (const c of level.coins) {
+      const coin = this.add.circle(c.x, c.y, 8, 0xf5c518);
+      this.coins.add(coin);
+    }
+
+    this.respawn();
+    this.levelDoneTimer = null;
+    this.messageText.setText('');
+    this.updateHud();
+  }
+
+  respawn() {
+    const s = levels[this.levelIndex].start;
+    // start.x / start.y is the top-left corner, so shift to the center
+    this.player.body.reset(s.x + 12, s.y + 16);
+  }
+
+  collectCoin(player, coin) {
+    coin.destroy();
+    this.score += 1;
+    this.updateHud();
+  }
+
+  updateHud() {
+    this.scoreText.setText('Score: ' + this.score);
+    this.levelText.setText('Level ' + (this.levelIndex + 1) + ' / ' + levels.length);
+  }
+
+  update() {
+    const body = this.player.body;
+    const left  = this.cursors.left.isDown  || this.keys.A.isDown;
+    const right = this.cursors.right.isDown || this.keys.D.isDown;
+
+    // 1. Horizontal movement
+    body.setVelocityX(left ? -SPEED : right ? SPEED : 0);
+
+    // 2. Refill jumps whenever we are standing on something
+    if (body.blocked.down || body.touching.down) this.jumpsLeft = MAX_JUMPS;
+
+    // 3. Jump on a NEW key press (JustDown), as long as we have jumps left
+    const jumpPressed =
+      Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
+      Phaser.Input.Keyboard.JustDown(this.keys.W);
+    if (jumpPressed && this.jumpsLeft > 0 && !this.gameWon) {
+      body.setVelocityY(JUMP);
+      this.jumpsLeft -= 1;
+    }
+
+    // 4. Fell off the bottom? Back to the start of the level
+    if (this.player.y > this.scale.height + 40) this.respawn();
+
+    // 5. All coins collected? Wait about a second, then load the next level (or win)
+    if (!this.gameWon && this.coins.countActive(true) === 0) {
+      if (this.levelDoneTimer === null) {
+        this.levelDoneTimer = this.time.now;
+        this.messageText.setText('Level complete!');
+      } else if (this.time.now - this.levelDoneTimer > 1000) {
+        if (this.levelIndex + 1 < levels.length) {
+          this.loadLevel(this.levelIndex + 1);
+        } else {
+          this.gameWon = true;
+          this.messageText.setText('You win! Final score: ' + this.score + '. Refresh to play again.');
+        }
+      }
+    }
+  }
 }
 
-function update() {
-  // 1. Horizontal movement from input
-  player.vx = 0;
-  if (keys.ArrowLeft  || keys.KeyA) player.vx = -SPEED;
-  if (keys.ArrowRight || keys.KeyD) player.vx =  SPEED;
-
-  // 2. Jump: allowed while we still have jumps left.
-  //    We only react to a NEW key press, so holding the key doesn't use both jumps at once.
-  const jumpHeld = keys.Space || keys.ArrowUp || keys.KeyW;
-  if (jumpHeld && !jumpWasHeld && jumpsLeft > 0) {
-    player.vy = JUMP;
-    player.onGround = false;
-    jumpsLeft -= 1;
-  }
-  jumpWasHeld = jumpHeld;
-
-  // 3. Gravity pulls down every frame
-  player.vy += GRAVITY;
-
-  // 4. Move on X, then fix collisions on X
-  player.x += player.vx;
-  for (const p of platforms) {
-    if (overlap(player, p)) {
-      if (player.vx > 0) player.x = p.x - player.w;
-      else if (player.vx < 0) player.x = p.x + p.w;
-    }
-  }
-
-  // 5. Move on Y, then fix collisions on Y
-  player.y += player.vy;
-  player.onGround = false;
-  for (const p of platforms) {
-    if (overlap(player, p)) {
-      if (player.vy > 0) { player.y = p.y - player.h; player.onGround = true; jumpsLeft = MAX_JUMPS; }
-      else if (player.vy < 0) { player.y = p.y + p.h; }
-      player.vy = 0;
-    }
-  }
-
-  // 6. Keep the player inside the screen; falling off the bottom respawns
-  player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
-  if (player.y > canvas.height) { player.x = levels[levelIndex].start.x; player.y = levels[levelIndex].start.y; player.vy = 0; }
-
-  // 7. Collect coins
-  for (const c of coins) {
-    if (!c.taken && overlap(player, {x:c.x-8, y:c.y-8, w:16, h:16})) {
-      c.taken = true;
-      score += 1;   // add one point
-    }
-  }
-
-  // 8. All coins collected? Wait a moment, then load the next level (or win)
-  if (!gameWon && coins.every(c => c.taken)) {
-    levelDoneTimer += 1;
-    if (levelDoneTimer > 60) {   // about 1 second
-      if (levelIndex + 1 < levels.length) loadLevel(levelIndex + 1);
-      else gameWon = true;
-    }
-  }
-}
-
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#5a8f4e';
-  for (const p of platforms) ctx.fillRect(p.x, p.y, p.w, p.h);
-
-  ctx.fillStyle = '#f5c518';
-  for (const c of coins) if (!c.taken) { ctx.beginPath(); ctx.arc(c.x, c.y, 8, 0, Math.PI*2); ctx.fill(); }
-
-  ctx.fillStyle = '#d9483b';
-  ctx.fillRect(player.x, player.y, player.w, player.h);
-
-  const left = coins.filter(c => !c.taken).length;
-  ctx.fillStyle = getComputedStyle(document.body).color;
-  ctx.font = '16px system-ui';
-  ctx.fillText('Score: ' + score, 12, 24);
-  ctx.fillText('Level ' + (levelIndex + 1) + ' / ' + levels.length, 12, 46);
-  if (gameWon) ctx.fillText('You win! Final score: ' + score + '. Refresh to play again.', 12, 68);
-  else if (left === 0) ctx.fillText('Level complete!', 12, 68);
-}
-
-// --- Game loop: update, draw, repeat ~60 times a second ---
-function loop() { update(); draw(); requestAnimationFrame(loop); }
-loop();
+new Phaser.Game({
+  type: Phaser.AUTO,
+  width: 640,
+  height: 360,
+  parent: 'game',
+  transparent: true,                                // lets our CSS sky color show through
+  scale: { mode: Phaser.Scale.FIT },                // shrinks to fit small screens
+  physics: { default: 'arcade', arcade: { gravity: { y: GRAVITY } } },
+  scene: GameScene,
+});
 </script>
 </body>
 </html>
